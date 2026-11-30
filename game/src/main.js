@@ -1,28 +1,29 @@
-// Boot and the one loop: input is read every frame, the world advances in fixed 1/60 s steps
-// (several in a slow frame, none in a fast one), and the renderer paints what is there. The game
-// moves between four screens: title, play, paused and game over.
-//
-// ?seed=N fixes the falling pattern. ?shot=start|play|end (with &seed=N) stages that scene
-// instead of running the loop, paints it twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, LIVES, STEP } from './config.js';
+// Boot and the one loop. The screen states live here (title, play, paused, dead, win), input is
+// read once a frame, the fen advances in fixed 1/60 s steps so a slow frame never speeds the water
+// up, and the renderer paints whatever is there. ?shot=cover|day|night|dawn stages one screenshot
+// frame instead of playing.
+
+import { BEST_KEY, MAX_FRAME, SCREENS, STEP } from './config.js';
 import { createRandom } from './random.js';
-import { createWorld, EVENT_HIT, EVENT_OVER } from './world.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
-import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+import { createWorld, updateWater } from './world.js';
+import { applyActions, createPlayer, gatherNearest, resetPlayer, updatePlayer, addFloater } from './player.js';
+import { PHASE_AFTER, PHASE_DAWN, PHASE_NIGHT, createClock, phaseBanner, resetClock, updateClock } from './daynight.js';
+import { RECIPES, craft, createCrafted, nearBeacon, nearBuilding, tryLightBeacon } from './crafting.js';
+import { disperseCreatures, resetCreatures, updateCreatures } from './creatures.js';
+import { createRenderer } from './render.js';
+import { ACTION_CONFIRM, ACTION_CRAFT_1, ACTION_CRAFT_2, ACTION_CRAFT_3, ACTION_CRAFT_4, ACTION_GATHER, ACTION_PAUSE, createInput } from './input.js';
+import { createAudio } from './audio.js';
 import { stageShot } from './shots.js';
 
-/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
-const MAX_FRAME = 0.25;
-
 const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
+const shotName = params.get('shot');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
 
 const canvas = document.getElementById('game');
-const status = document.getElementById('status');
-const world = createWorld(createRandom(seed));
+const statusLine = document.getElementById('status');
 const renderer = createRenderer(canvas);
+const input = createInput(canvas);
+const audio = createAudio();
 
 function readBest() {
   try {
@@ -36,99 +37,278 @@ function saveBest(value) {
   try {
     window.localStorage.setItem(BEST_KEY, String(value));
   } catch {
-    // Storage can be off (private windows): the best score then lasts this visit only.
+    // Storage can be off (private windows): the best run then lasts this visit only.
   }
 }
 
+function announce(message) {
+  statusLine.textContent = message;
+}
+
+function createState(seed) {
+  const world = createWorld(seed);
+  return {
+    seed,
+    world,
+    player: createPlayer(world),
+    clock: createClock(),
+    inventory: { reed: 0, resin: 0, flint: 0, berry: 0 },
+    crafted: createCrafted(),
+    buildings: [],
+    creatures: [],
+    particles: [],
+    floaters: [],
+    stats: { gathered: 0, killed: 0 },
+    spawnTimer: 0,
+    shake: 0,
+    cue: null,
+    weather: 'clear',
+    banner: null,
+    tagline: null,
+    prompt: null,
+    dark: 0,
+    chill: 0,
+    dt: STEP,
+    screen: SCREENS.title,
+    best: readBest(),
+  };
+}
+
+const state = createState(Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296));
+
+function startRun() {
+  state.seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+  state.world = createWorld(state.seed);
+  resetPlayer(state.player, state.world);
+  resetClock(state.clock);
+  state.inventory = { reed: 0, resin: 0, flint: 0, berry: 0 };
+  state.crafted = createCrafted();
+  state.buildings.length = 0;
+  state.particles.length = 0;
+  state.floaters.length = 0;
+  resetCreatures(state);
+  state.stats = { gathered: 0, killed: 0 };
+  state.banner = null;
+  state.tagline = null;
+  state.prompt = null;
+  state.weather = 'clear';
+  state.dark = 0;
+  state.chill = 0;
+  state.shake = 0;
+  state.screen = SCREENS.play;
+  renderer.snap(state);
+  announce('Mirelight. Day 1. Gather reed and resin before dusk.');
+}
+
+function nightsSurvived() {
+  const clock = state.clock;
+  if (clock.phase === PHASE_AFTER) return 3;
+  if (clock.phase === PHASE_DAWN) return clock.night;
+  return Math.max(0, clock.night - 1);
+}
+
+function endRun(won) {
+  if (state.screen === SCREENS.dead || state.screen === SCREENS.win) return;
+  state.screen = won ? SCREENS.win : SCREENS.dead;
+  const nights = won ? 3 : nightsSurvived();
+  if (nights > state.best) {
+    state.best = nights;
+    saveBest(nights);
+  }
+  audio.play(won ? 'win' : 'die');
+  announce(won ? 'The beacon burns. Night 3 survived.' : 'The fen keeps you. Press Space to try again.');
+}
+
+function handlePhaseEvents(events) {
+  for (const event of events) {
+    const banner = phaseBanner(event);
+    if (banner) state.banner = { ...banner, t: 0, life: event === 'nightfall' ? 4.5 : 5 };
+    if (event === 'nightfall') {
+      state.weather = 'rain';
+      audio.play('nightfall');
+      announce(`Night ${state.clock.night}. The Hollows are rising.`);
+    } else if (event === 'dawn') {
+      state.weather = 'mist';
+      disperseCreatures(state);
+      audio.play('dawn');
+      const camp = nearBuilding(state, 'leanTo', 240);
+      if (camp && state.player.health < 100) {
+        state.player.health = Math.min(100, state.player.health + 26);
+        addFloater(state, state.player.x, state.player.y - 30, '+26 rest', '#e9e2d1');
+      }
+      announce(`Dawn. Night ${state.clock.night} survived.`);
+    } else if (event === 'lastDawn') {
+      state.banner = { text: 'Night 3 survived.', urgent: false, t: 0, life: 6 };
+      announce('The third night is survived. Light the beacon at the cairn.');
+    }
+  }
+}
+
+function updateEffects(dt) {
+  for (let i = state.particles.length - 1; i >= 0; i -= 1) {
+    const particle = state.particles[i];
+    particle.t += dt;
+    particle.x += particle.vx * dt;
+    particle.y += particle.vy * dt;
+    particle.vy += 120 * dt;
+    if (particle.t >= particle.life) state.particles.splice(i, 1);
+  }
+  for (let i = state.floaters.length - 1; i >= 0; i -= 1) {
+    const floater = state.floaters[i];
+    floater.t += dt;
+    if (floater.t >= floater.life) state.floaters.splice(i, 1);
+  }
+  if (state.banner) {
+    state.banner.t += dt;
+    if (state.banner.t >= state.banner.life) state.banner = null;
+  }
+  state.shake = Math.max(0, state.shake - dt * 34);
+}
+
+function simulate(dt) {
+  state.dt = dt;
+  const events = updateClock(state.clock, dt);
+  if (events.length > 0) handlePhaseEvents(events);
+  updateWater(state.world, dt, state.clock);
+  updatePlayer(state, dt, input, state.clock);
+  updateCreatures(state, dt, state.clock);
+  updateEffects(dt);
+  if (state.cue) {
+    audio.play(state.cue);
+    state.cue = null;
+  }
+  if (state.player.health <= 0) endRun(false);
+}
+
+/** E: gather, unless the lamplighter stands at the cairn with the third night behind them. */
+function useHands() {
+  if (nearBeacon(state) && !state.world.beacon.lit) {
+    if (state.clock.night >= 3 && (state.clock.phase === PHASE_DAWN || state.clock.phase === PHASE_AFTER)) {
+      const result = tryLightBeacon(state);
+      if (result === 'win') {
+        endRun(true);
+        return 'win';
+      }
+      return null;
+    }
+  }
+  return gatherNearest(state);
+}
+
+function handlePlayActions(actions) {
+  let cue = null;
+  if (actions & ACTION_GATHER) cue = useHands() ?? cue;
+  cue = applyActions(state, actions) ?? cue;
+  if (actions & ACTION_CRAFT_1) cue = craft(state, RECIPES[0]) ?? cue;
+  if (actions & ACTION_CRAFT_2) cue = craft(state, RECIPES[1]) ?? cue;
+  if (actions & ACTION_CRAFT_3) cue = craft(state, RECIPES[2]) ?? cue;
+  if (actions & ACTION_CRAFT_4) cue = craft(state, RECIPES[3]) ?? cue;
+  if (cue && cue !== 'win') audio.play(cue);
+}
+
+function updatePrompt() {
+  if (state.screen !== SCREENS.play) {
+    state.prompt = null;
+    return;
+  }
+  if (nearBeacon(state) && !state.world.beacon.lit) {
+    if (state.clock.night >= 3 && (state.clock.phase === PHASE_DAWN || state.clock.phase === PHASE_AFTER)) {
+      state.prompt = 'E — light the beacon  (3 resin, 2 flint)';
+    } else {
+      state.prompt = 'The cairn waits for the third night.';
+    }
+  } else {
+    state.prompt = null;
+  }
+}
+
+function runGame() {
+  let accumulator = 0;
+  let last = performance.now();
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const raw = Math.min((now - last) / 1000, MAX_FRAME);
+    last = now;
+    state.dt = raw;
+    const actions = input.takeActions();
+
+    if (state.screen === SCREENS.play) {
+      if (actions & ACTION_PAUSE) {
+        state.screen = SCREENS.paused;
+        input.clear();
+        announce('Paused.');
+      } else {
+        handlePlayActions(actions);
+        accumulator += raw;
+        while (accumulator >= STEP && state.screen === SCREENS.play) {
+          simulate(STEP);
+          accumulator -= STEP;
+        }
+      }
+    } else if (state.screen === SCREENS.title) {
+      // The title sits over a living fen, so the water still moves behind the words.
+      state.world.waterTime += raw * 0.6;
+      updateWater(state.world, raw, state.clock);
+      if (actions & ACTION_CONFIRM) {
+        audio.resume();
+        startRun();
+      }
+    } else if (state.screen === SCREENS.paused) {
+      if (actions & (ACTION_PAUSE | ACTION_CONFIRM)) {
+        state.screen = SCREENS.play;
+        accumulator = 0;
+        announce('Back in the fen.');
+      }
+    } else if (actions & ACTION_CONFIRM) {
+      audio.resume();
+      startRun();
+    }
+
+    updatePrompt();
+    renderer.draw(state, raw);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state.screen === SCREENS.play) {
+      state.screen = SCREENS.paused;
+      announce('Paused.');
+    }
+  });
+
+  window.addEventListener('keydown', () => audio.resume(), { once: true });
+  window.addEventListener('pointerdown', () => audio.resume(), { once: true });
+  announce('Mirelight. Press Space or click to begin.');
+  renderer.draw(state, STEP);
+  requestAnimationFrame(frame);
+}
+
 function runShot(name) {
-  const scene = stageShot(name, world);
-  let painted = 0;
+  state.seed = Number.isInteger(seedParam) ? seedParam : 7;
+  state.world = createWorld(state.seed);
+  resetPlayer(state.player, state.world);
+  state.screen = SCREENS.play;
+  stageShot(name, state);
+  renderer.snap(state);
+  state.dt = STEP;
+  // Paint one frame straight away, so a screenshot taken at load finds a picture, not a black
+  // canvas; the next frames settle the rain and the water before the shot is called ready.
+  renderer.draw(state, STEP);
+  let painted = 1;
   function paint() {
-    renderer.draw(world.state, scene.screen, scene.best);
+    renderer.draw(state, STEP);
     painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
+    if (painted < 4) requestAnimationFrame(paint);
     else window.__shotReady = true;
   }
   requestAnimationFrame(paint);
 }
 
-function runGame() {
-  const input = createInput(canvas);
-  let screen = SCREEN_TITLE;
-  let best = readBest();
-  let accumulator = 0;
-  let last = performance.now();
-
-  // Screen readers (and anyone watching the page's text) hear the screen changes and each hit.
-  function announce(message) {
-    status.textContent = message;
-  }
-
-  function startGame() {
-    world.reset();
-    accumulator = 0;
-    screen = SCREEN_PLAY;
-    announce(`Playing. ${LIVES} lives.`);
-  }
-
-  function endGame() {
-    screen = SCREEN_OVER;
-    if (world.state.score > best) {
-      best = world.state.score;
-      saveBest(best);
-    }
-    announce(`Game over. Score ${world.state.score}. Best ${best}.`);
-  }
-
-  function handleActions() {
-    const actions = input.takeActions();
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startGame();
-    else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
-      screen = SCREEN_PLAY;
-      announce('Playing.');
-    }
-  }
-
-  function step() {
-    if (screen === SCREEN_TITLE) {
-      world.step(STEP, 0, true);
-      return;
-    }
-    const events = world.step(STEP, input.direction(), false);
-    if (events & EVENT_OVER) endGame();
-    else if (events & EVENT_HIT) announce(world.state.lives === 1 ? 'Hit. 1 life left.' : `Hit. ${world.state.lives} lives left.`);
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
-    last = now;
-    handleActions();
-    if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
-      while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
-        step();
-        accumulator -= STEP;
-      }
-    } else {
-      accumulator = 0;
-    }
-    renderer.draw(world.state, screen, best);
-  }
-
-  // Leaving the tab pauses a running game rather than letting blocks fall unseen.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    }
-  });
-
-  announce('Block Dodger. Press Space or click to start.');
-  requestAnimationFrame(frame);
+if (shotName) runShot(shotName);
+else {
+  renderer.snap(state);
+  runGame();
 }
 
-if (shot) runShot(shot);
-else runGame();
+// A small handle for the dev console: no game logic depends on it.
+window.__mirelight = { state, renderer };

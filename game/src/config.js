@@ -1,61 +1,151 @@
-// Every tuning number and colour in one place. The playfield is a fixed 1280x720 logical area;
-// the renderer scales it to the window, so no rule below depends on the screen size.
+// Mirelight: every tuning number and colour in one place. The game logic runs in a fixed
+// 1280x720 view; the renderer scales that to the window, so nothing below depends on screen size.
+// The world is a square fen with a beacon at its centre; land is everything inside a radius that
+// the water eats into, one ring each night.
 
-export const FIELD = { width: 1280, height: 720, groundY: 664 };
+export const VIEW = { width: 1280, height: 720 };
 
-/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
+/** The simulation's fixed step: 60 updates a second whatever the display's rate. */
 export const STEP = 1 / 60;
 
+/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
+export const MAX_FRAME = 0.25;
+
+export const WORLD = {
+  cols: 72,
+  rows: 72,
+  tile: 40,
+  width: 2880,
+  height: 2880,
+  /** Walkable radius from the beacon at the start of the first day. */
+  landRadius: 1240,
+  /** How much of the land the water takes at the end of each night. */
+  risePerNight: 250,
+  /** The fen's water stops rising here, so the last night still has ground to stand on. */
+  minLandRadius: 420,
+  beaconRadius: 46,
+};
+
 export const PLAYER = {
-  width: 72,
-  height: 24,
-  speed: 560,
-  invulnerable: 1.5,
+  radius: 13,
+  speed: 208,
+  accel: 1500,
+  friction: 1100,
+  healthMax: 100,
+  hungerMax: 100,
+  fuelMax: 100,
+  /** How close a node must be to gather it. */
+  gatherReach: 46,
+  gatherCooldown: 0.3,
+  attackCooldown: 0.42,
+  attackReach: 64,
+  attackArc: 1.6,
+  attackDamage: 34,
+  /** Seconds of mercy after a hit. */
+  invuln: 0.8,
+  startFuel: 72,
+  startHunger: 82,
+  startHealth: 100,
 };
 
-export const LIVES = 3;
-
-export const BLOCK = {
-  minWidth: 40,
-  maxWidth: 110,
-  height: 36,
-  speed: 240,
-  speedPerLevel: 30,
-  speedJitter: 90,
-  interval: 0.55,
-  intervalScale: 0.88,
-  minInterval: 0.14,
-  dodgePoints: 1,
+export const LANTERN = {
+  baseRadius: 150,
+  torchBonus: 44,
+  maxTorches: 3,
+  burnNight: 1.5,
+  burnDay: 0.42,
+  stokeCost: 1,
+  stokeFuel: 26,
+  /** Below this the light gutters and the HUD warns. */
+  lowFuel: 28,
+  /** Damage a second in total darkness once the fuel is out. */
+  darkDamage: 7,
+  /** Light burns a Hollow that stands inside it. */
+  hollowBurn: 9,
 };
 
-export const COIN = {
-  size: 24,
-  speed: 190,
-  speedPerLevel: 14,
-  interval: 1.4,
-  intervalJitter: 0.8,
-  points: 10,
+export const CYCLE = {
+  daySeconds: 90,
+  nightSeconds: 60,
+  nights: 3,
+  /** The short dawn breath between a night and the next day. */
+  dawnSeconds: 7,
 };
 
-/** Seconds of play per level, and the last level: speeds and spawn rates stop growing there. */
-export const LEVEL = { seconds: 12, max: 12 };
-
-/** How many falling things can exist at once; the pool is allocated once, at boot. */
-export const POOL_SIZE = 64;
-
-export const PALETTE = {
-  backdrop: '#11141b',
-  sky: '#1b1f2a',
-  ground: '#2a3040',
-  player: '#4fc3f7',
-  block: '#e5534b',
-  coin: '#f2c94c',
-  panel: '#252b38',
-  text: '#eef1f5',
-  muted: '#8b93a3',
+export const HUNGER = {
+  drainDay: 0.2,
+  drainNight: 0.14,
+  /** A berry eaten raw, and a berry dried on the rack. */
+  berry: 24,
+  driedBerry: 40,
+  /** Health regained at dawn beside a lean-to. */
+  leanToHeal: 26,
+  /** Hunger drain multiplier once a drying rack stands. */
+  rackDrain: 0.8,
 };
 
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+export const HOLLOW = {
+  radius: 15,
+  speed: 60,
+  speedPerNight: 9,
+  health: 60,
+  damage: 13,
+  spawnEvery: 1.9,
+  maxBase: 3,
+  maxPerNight: 2,
+  /** Inside the lantern's light a Hollow wades slowly and burns. */
+  lightSlow: 0.5,
+  /** Hits knock a Hollow back this far, so the spear buys room. */
+  knockback: 90,
+};
 
-/** Where the best score is kept between visits (this browser only). */
-export const BEST_KEY = 'block-dodger.best';
+export const RESOURCE = {
+  /** Nodes on the fen, and how much each one holds. */
+  reed: { count: 46, yield: 3 },
+  resin: { count: 30, yield: 2 },
+  flint: { count: 26, yield: 2 },
+  berry: { count: 30, yield: 3 },
+  /** How close the player must be to see a node's glow at night. */
+  glow: 220,
+};
+
+export const COLOURS = {
+  ink: '#08141a',
+  deep: '#0a1b20',
+  water: '#173a41',
+  waterLight: '#1d474e',
+  waterEdge: '#4a837c',
+  mire: '#2c4034',
+  moss: '#3a5140',
+  grass: '#48633f',
+  grassLight: '#5a7a4d',
+  mud: '#3a4434',
+  bone: '#e9e2d1',
+  boneDim: '#b5ae9c',
+  amber: '#e8a13a',
+  amberDim: '#9a6a25',
+  teal: '#5fd6c4',
+  tealDim: '#2c7f77',
+  blood: '#a33a30',
+  shadow: '#0a1214',
+  reed: '#8fa25a',
+  resin: '#c58b3c',
+  flint: '#8d9aa0',
+  berry: '#b8495a',
+};
+
+export const FONT = {
+  ui: 'ui-monospace, "Cascadia Mono", "Consolas", "Menlo", monospace',
+  title: 'Georgia, "Times New Roman", serif',
+};
+
+/** Where the best run (nights survived) is kept between visits, in this browser only. */
+export const BEST_KEY = 'mirelight.best';
+
+export const SCREENS = {
+  title: 'title',
+  play: 'play',
+  paused: 'paused',
+  dead: 'dead',
+  win: 'win',
+};

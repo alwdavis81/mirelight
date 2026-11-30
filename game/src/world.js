@@ -1,124 +1,215 @@
-// The game's rules and state, with no drawing and no browser in it: the player's paddle, the
-// pool of falling blocks and coins, spawning, collisions, score, lives and level. step() advances
-// one fixed step and returns what happened as bit flags, so the caller can react without the
-// world knowing about screens or sound. Nothing here allocates after createWorld returns.
-import { BLOCK, COIN, FIELD, LEVEL, LIVES, PLAYER, POOL_SIZE } from './config.js';
+// The fen: a square of marsh with a stone beacon at its centre. Every tile knows how deep into the
+// basin it sits, 0 at the beacon and 1 at the original shoreline, so the water can rise smoothly
+// across the map by raising the land fraction rather than rebuilding anything. Resource nodes are
+// placed on the dry ground at the start of a run; the renderer gives each kind its own silhouette.
 
-export const KIND_BLOCK = 0;
-export const KIND_COIN = 1;
+import { RESOURCE, WORLD } from './config.js';
+import { createNoise, createRandom, range } from './random.js';
 
-export const EVENT_HIT = 1;
-export const EVENT_COIN = 2;
-export const EVENT_OVER = 4;
+/** Tile kinds, in drawing order from the deepest water out. */
+export const TILE_WATER = 0;
+export const TILE_MUD = 1;
+export const TILE_MIRE = 2;
+export const TILE_MOSS = 3;
 
-function overlaps(a, b) {
-  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+export const NODE_KINDS = ['reed', 'resin', 'flint', 'berry'];
+
+export function createWorld(seed) {
+  const random = createRandom(seed);
+  const shoreNoise = createNoise(seed ^ 0x51ed270b);
+  const detailNoise = createNoise(seed ^ 0x1b873593);
+  const cols = WORLD.cols;
+  const rows = WORLD.rows;
+  const tile = WORLD.tile;
+  const width = WORLD.width;
+  const height = WORLD.height;
+  const centreX = width / 2;
+  const centreY = height / 2;
+  const depth = new Float32Array(cols * rows);
+  const tiles = new Uint8Array(cols * rows);
+  const shore = new Float32Array(360);
+
+  // A wobbled shoreline: six slow lobes around the basin, so the water line is never a circle.
+  function shorelineAt(angle) {
+    const lobes = shoreNoise(angle * 2.4 + 40) - 0.5;
+    const fine = detailNoise(angle * 9.1 + 7) - 0.5;
+    return WORLD.landRadius * (1 + lobes * 0.16 + fine * 0.05);
+  }
+
+  for (let i = 0; i < 360; i += 1) shore[i] = shorelineAt((i / 360) * Math.PI * 2);
+
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const x = col * tile + tile / 2;
+      const y = row * tile + tile / 2;
+      const dx = x - centreX;
+      const dy = y - centreY;
+      const distance = Math.hypot(dx, dy);
+      const shore = shorelineAt(Math.atan2(dy, dx));
+      const d = Math.min(1.4, distance / Math.max(1, shore));
+      const index = row * cols + col;
+      depth[index] = d;
+      tiles[index] = d > 1.02 ? TILE_WATER : d > 0.9 ? TILE_MUD : d > 0.55 ? TILE_MIRE : TILE_MOSS;
+    }
+  }
+
+  const world = {
+    seed,
+    cols,
+    rows,
+    tile,
+    width,
+    height,
+    centreX,
+    centreY,
+    depth,
+    tiles,
+    shore,
+    /** 1 is the original shoreline; the water takes a ring off this each night. */
+    landFrac: 1,
+    waterTime: 0,
+    resources: [],
+    decorations: [],
+    beacon: { x: centreX, y: centreY, lit: false, glow: 0 },
+  };
+
+  buildDecorations(world, random);
+  scatterResources(world, random);
+  return world;
 }
 
-export function createWorld(random) {
-  const player = { x: 0, y: FIELD.groundY - PLAYER.height, width: PLAYER.width, height: PLAYER.height, invulnerable: 0 };
-  const items = [];
-  for (let index = 0; index < POOL_SIZE; index += 1) {
-    items.push({ active: false, kind: KIND_BLOCK, x: 0, y: 0, width: 0, height: 0, speed: 0 });
+/** Tufts, stumps, stones and lilies: the small silhouettes that make the marsh read as a place. */
+function buildDecorations(world, random) {
+  const kinds = ['tuft', 'tuft', 'tuft', 'grass', 'stump', 'stone', 'lily', 'reedbed'];
+  for (let i = 0; i < 640; i += 1) {
+    const angle = random() * Math.PI * 2;
+    const distance = Math.sqrt(random()) * WORLD.landRadius * 1.06;
+    const x = world.centreX + Math.cos(angle) * distance;
+    const y = world.centreY + Math.sin(angle) * distance;
+    const kind = kinds[Math.floor(random() * kinds.length) % kinds.length];
+    world.decorations.push({
+      kind,
+      x,
+      y,
+      size: range(random, 11, 26),
+      rot: range(random, -0.5, 0.5),
+      tone: random(),
+    });
   }
-  const state = { player, items, score: 0, lives: LIVES, level: 1, elapsed: 0, blockTimer: 0, coinTimer: 0 };
+}
 
-  function reset() {
-    player.x = (FIELD.width - player.width) / 2;
-    player.invulnerable = 0;
-    for (const item of items) item.active = false;
-    state.score = 0;
-    state.lives = LIVES;
-    state.level = 1;
-    state.elapsed = 0;
-    state.blockTimer = BLOCK.interval;
-    state.coinTimer = COIN.interval;
-  }
-
-  function freeItem() {
-    for (let index = 0; index < items.length; index += 1) if (!items[index].active) return items[index];
-    return null;
-  }
-
-  function spawnBlock() {
-    const item = freeItem();
-    if (item === null) return;
-    item.active = true;
-    item.kind = KIND_BLOCK;
-    item.width = BLOCK.minWidth + random() * (BLOCK.maxWidth - BLOCK.minWidth);
-    item.height = BLOCK.height;
-    item.x = random() * (FIELD.width - item.width);
-    item.y = -item.height;
-    item.speed = BLOCK.speed + BLOCK.speedPerLevel * (state.level - 1) + random() * BLOCK.speedJitter;
-  }
-
-  function spawnCoin() {
-    const item = freeItem();
-    if (item === null) return;
-    item.active = true;
-    item.kind = KIND_COIN;
-    item.width = COIN.size;
-    item.height = COIN.size;
-    item.x = random() * (FIELD.width - item.width);
-    item.y = -item.height;
-    item.speed = COIN.speed + COIN.speedPerLevel * (state.level - 1);
-  }
-
-  function blockInterval() {
-    return Math.max(BLOCK.minInterval, BLOCK.interval * BLOCK.intervalScale ** (state.level - 1));
-  }
-
-  /**
-   * One fixed step. `direction` is -1, 0 or 1 (left, still, right). With `harmless` set (the title
-   * screen's backdrop) things fall but nothing touches the player and nothing scores.
-   */
-  function step(dt, direction, harmless) {
-    let events = 0;
-    state.elapsed += dt;
-    state.level = Math.min(LEVEL.max, 1 + Math.floor(state.elapsed / LEVEL.seconds));
-
-    player.x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * dt));
-    if (player.invulnerable > 0) player.invulnerable = Math.max(0, player.invulnerable - dt);
-
-    state.blockTimer -= dt;
-    if (state.blockTimer <= 0) {
-      spawnBlock();
-      state.blockTimer += blockInterval();
-    }
-    state.coinTimer -= dt;
-    if (state.coinTimer <= 0) {
-      spawnCoin();
-      state.coinTimer += COIN.interval + random() * COIN.intervalJitter;
-    }
-
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (!item.active) continue;
-      item.y += item.speed * dt;
-      if (item.y > FIELD.groundY) {
-        item.active = false;
-        if (item.kind === KIND_BLOCK && !harmless) state.score += BLOCK.dodgePoints;
-        continue;
-      }
-      if (harmless || !overlaps(item, player)) continue;
-      if (item.kind === KIND_COIN) {
-        item.active = false;
-        state.score += COIN.points;
-        events |= EVENT_COIN;
-      } else if (player.invulnerable === 0) {
-        item.active = false;
-        state.lives -= 1;
-        player.invulnerable = PLAYER.invulnerable;
-        events |= EVENT_HIT;
-        if (state.lives === 0) {
-          events |= EVENT_OVER;
+/** The four gathered things, spread over the dry part of the basin and kept off the beacon. */
+function scatterResources(world, random) {
+  world.resources = [];
+  for (const kind of NODE_KINDS) {
+    const spec = RESOURCE[kind];
+    let placed = 0;
+    let guard = 0;
+    while (placed < spec.count && guard < 4000) {
+      guard += 1;
+      const angle = random() * Math.PI * 2;
+      const distance = 130 + Math.sqrt(random()) * (WORLD.landRadius - 190);
+      const x = world.centreX + Math.cos(angle) * distance;
+      const y = world.centreY + Math.sin(angle) * distance;
+      if (depthAt(world, x, y) > 0.86) continue;
+      let crowded = false;
+      for (let i = 0; i < world.resources.length; i += 1) {
+        const other = world.resources[i];
+        if (Math.hypot(other.x - x, other.y - y) < 54) {
+          crowded = true;
           break;
         }
       }
+      if (crowded) continue;
+      world.resources.push({
+        kind,
+        x,
+        y,
+        amount: spec.yield,
+        sway: random() * Math.PI * 2,
+        spent: false,
+      });
+      placed += 1;
     }
-    return events;
   }
+}
 
-  reset();
-  return { state, reset, step };
+/** The shoreline's original radius at a bearing, interpolated around the 360-step ring. */
+export function shoreRadiusAt(world, angle) {
+  const turns = ((angle / (Math.PI * 2)) % 1 + 1) % 1;
+  const scaled = turns * 360;
+  const a = Math.floor(scaled) % 360;
+  const b = (a + 1) % 360;
+  const f = scaled - Math.floor(scaled);
+  return world.shore[a] * (1 - f) + world.shore[b] * f;
+}
+
+/** The basin's depth under a point, 0 at the beacon and 1 at the first shoreline. */
+export function depthAt(world, x, y) {
+  const col = Math.floor(x / world.tile);
+  const row = Math.floor(y / world.tile);
+  if (col < 0 || row < 0 || col >= world.cols || row >= world.rows) return 1.4;
+  return world.depth[row * world.cols + col];
+}
+
+/** True where the ground is still above the water. */
+export function isLandAt(world, x, y) {
+  return depthAt(world, x, y) <= world.landFrac;
+}
+
+/** Walkable land in pixels: what the Hollows spawn beyond and the player is safe on. */
+export function landRadiusNow(world) {
+  return WORLD.landRadius * world.landFrac;
+}
+
+/**
+ * The water's target this frame: during a night it rises across the whole ring the night takes, so
+ * the shoreline visibly creeps in while the player is running from the dark.
+ */
+export function updateWater(world, dt, clock) {
+  world.waterTime += dt;
+  const rise = WORLD.risePerNight / WORLD.landRadius;
+  let target;
+  if (clock.phase === 'night') target = 1 - (clock.night - 1 + clock.progress) * rise;
+  // Dawn keeps the ring the night took; the day keeps every ring taken so far; the first light
+  // after the third night keeps all three, because the fen never gives the ground back.
+  else target = 1 - (clock.phase === 'day' ? clock.night - 1 : clock.night) * rise;
+  target = Math.max(WORLD.minLandRadius / WORLD.landRadius, target);
+  // The water keeps its own slow pace, so a stalled loop cannot teleport the shoreline.
+  const step = 0.004 * dt + Math.abs(target - world.landFrac) * 0.3 * dt;
+  if (world.landFrac > target) world.landFrac = Math.max(target, world.landFrac - step);
+  else if (world.landFrac < target) world.landFrac = Math.min(target, world.landFrac + step);
+}
+
+/** Is a node still out of the water? */
+export function nodeAboveWater(world, node) {
+  return depthAt(world, node.x, node.y) <= world.landFrac + 0.02 && !node.spent;
+}
+
+/** The nearest unspent node within reach of a point, or null. */
+export function nearestNode(world, x, y, reach) {
+  let best = null;
+  let bestDistance = reach;
+  for (let i = 0; i < world.resources.length; i += 1) {
+    const node = world.resources[i];
+    if (node.spent) continue;
+    if (depthAt(world, node.x, node.y) > world.landFrac + 0.06) continue;
+    const distance = Math.hypot(node.x - x, node.y - y);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = node;
+    }
+  }
+  return best;
+}
+
+/** Take one handful from a node; the world marks it spent when the last is gone. */
+export function takeFromNode(node) {
+  if (node.spent || node.amount <= 0) return 0;
+  node.amount -= 1;
+  if (node.amount <= 0) {
+    node.amount = 0;
+    node.spent = true;
+  }
+  return 1;
 }

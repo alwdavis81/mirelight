@@ -13,7 +13,7 @@
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -49,6 +49,21 @@ try {
   // grader keeps a run's output from you, so a local run (above) is where you read this before you submit.
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
+}
+
+// Mirelight's own pre-submit check: the entry needs 3 or 4 screenshots, and a local run should say
+// what was written, so the hand-in is inspected before it leaves this machine.
+const shotDir = join(here, 'screenshots');
+const shotFiles = existsSync(shotDir)
+  ? readdirSync(shotDir).filter((name) => !name.startsWith('.') && /\.(png|jpe?g)$/i.test(name))
+  : [];
+if (shotFiles.length < 3 || shotFiles.length > 4) {
+  console.error(`main.ts: screenshots/ holds ${shotFiles.length} images; the entry needs 3 or 4`);
+  process.exitCode = 1;
+}
+const dossierPath = join(out, 'dossier.json');
+if (existsSync(dossierPath)) {
+  console.log(`main.ts: ${dossierPath} (${statSync(dossierPath).size} bytes) from ${shotFiles.length} screenshots and game/`);
 }
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----

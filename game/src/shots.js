@@ -1,79 +1,166 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one plays the real rules forward from a
-// fresh world for a fixed number of steps, steered by a simple autopilot (look ahead each way the
-// paddle could move, keep clear of blocks, chase the lowest coin when that is safe), so the frame
-// is what a short game really looks like and the same seed always gives the same frame.
-import { FIELD, PLAYER, STEP } from './config.js';
-import { EVENT_OVER, KIND_BLOCK } from './world.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+// The four staged scenes behind ?shot=cover|day|night|dawn. Each one is the real game: the same
+// world, the same HUD, the same lighting, the same Hollows and buildings, set to the moment the
+// picture is about. Nothing is drawn twice or painted over afterwards; a screenshot is one frame
+// of this state as the renderer would show it in play.
 
-const START_SECONDS = 5;
-const PLAY_SECONDS = 26;
-const END_LIMIT_SECONDS = 600;
-/**
- * How far ahead, in seconds, the autopilot checks each way it could move: the play scene's pilot
- * looks well ahead and keeps all its lives; the end scene's looks only a moment ahead, so it is
- * caught out once the blocks speed up, as a hurried player is.
- */
-const HORIZON_PLAY = 0.7;
-const HORIZON_END = 0.25;
-const SAMPLE = 1 / 30;
-const DIRECTIONS = [0, -1, 1];
-/** Extra room, each side, it keeps between the paddle and a block. */
-const MARGIN = 10;
+import { CYCLE, SCREENS, WORLD } from './config.js';
+import { createCrafted } from './crafting.js';
+import { createHollow } from './creatures.js';
+import { PHASE_AFTER, PHASE_DAWN, PHASE_DAY, PHASE_NIGHT, darknessAt } from './daynight.js';
+import { resetPlayer } from './player.js';
+import { createWorld } from './world.js';
 
-/** Seconds until moving in `direction` (-1, 0, 1) runs the paddle into a block; Infinity when it never does. */
-function timeToHit(state, direction, horizon) {
+const RISE = WORLD.risePerNight / WORLD.landRadius;
+
+const SCENES = {
+  cover: {
+    night: 1,
+    phase: PHASE_NIGHT,
+    time: 3.4,
+    rings: 0.06,
+    bearing: 0.9,
+    distance: 1040,
+    health: 86,
+    hunger: 61,
+    fuel: 58,
+    inventory: { reed: 6, resin: 4, flint: 2, berry: 5 },
+    crafted: { torch: 1, spear: true, leanTo: true, rack: true },
+    weather: 'mist',
+    tagline: 'Mirelight — the fen rises. Keep the lantern fed.',
+  },
+  day: {
+    night: 2,
+    phase: PHASE_DAY,
+    time: 26,
+    rings: 1,
+    bearing: 1.95,
+    distance: 760,
+    health: 92,
+    hunger: 74,
+    fuel: 82,
+    inventory: { reed: 8, resin: 2, flint: 1, berry: 6 },
+    crafted: { torch: 0, spear: true, leanTo: false, rack: false },
+    weather: 'clear',
+    tagline: null,
+  },
+  night: {
+    night: 3,
+    phase: PHASE_NIGHT,
+    time: 34,
+    rings: 2 + 34 / CYCLE.nightSeconds,
+    bearing: 0.95,
+    distance: 300,
+    health: 43,
+    hunger: 38,
+    fuel: 14,
+    inventory: { reed: 2, resin: 1, flint: 1, berry: 2 },
+    crafted: { torch: 2, spear: true, leanTo: true, rack: false },
+    weather: 'rain',
+    tagline: null,
+  },
+  dawn: {
+    night: 3,
+    phase: PHASE_AFTER,
+    time: 0,
+    rings: 3,
+    bearing: 0.95,
+    distance: 150,
+    health: 58,
+    hunger: 26,
+    fuel: 34,
+    inventory: { reed: 1, resin: 0, flint: 0, berry: 1 },
+    crafted: { torch: 1, spear: true, leanTo: true, rack: true },
+    weather: 'mist',
+    tagline: null,
+  },
+};
+
+export function stageShot(name, state) {
+  const scene = SCENES[name] ?? SCENES.cover;
+  state.seed = state.seed ?? 7;
+  state.world = createWorld(state.seed);
+  resetPlayer(state.player, state.world);
+  state.screen = SCREENS.play;
+  state.inventory = { ...scene.inventory };
+  state.crafted = createCrafted();
+  Object.assign(state.crafted, scene.crafted);
+  state.buildings = [];
+  state.creatures = [];
+  state.particles = [];
+  state.floaters = [];
+  state.stats = { gathered: 41, killed: 5, nights: 0 };
+  state.weather = scene.weather;
+  state.shake = 0;
+  state.dark = 0;
+  state.chill = 0;
+  state.banner = null;
+  state.tagline = scene.tagline;
+  state.prompt = null;
+
+  const clock = state.clock;
+  clock.night = scene.night;
+  clock.phase = scene.phase;
+  clock.length = scene.phase === PHASE_DAY ? CYCLE.daySeconds : scene.phase === PHASE_NIGHT ? CYCLE.nightSeconds : scene.phase === PHASE_DAWN ? CYCLE.dawnSeconds : 1;
+  clock.time = scene.time;
+  clock.progress = Math.min(1, clock.time / clock.length);
+  clock.total = 0;
+  clock.darkness = darknessAt(clock);
+
+  state.world.landFrac = Math.max(WORLD.minLandRadius / WORLD.landRadius, 1 - scene.rings * RISE);
+
+  const world = state.world;
   const player = state.player;
-  for (let t = SAMPLE; t <= horizon; t += SAMPLE) {
-    const x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * t));
-    for (let index = 0; index < state.items.length; index += 1) {
-      const item = state.items[index];
-      if (!item.active || item.kind !== KIND_BLOCK) continue;
-      const y = item.y + item.speed * t;
-      if (y + item.height > player.y && y < player.y + player.height && item.x < x + player.width + MARGIN && item.x + item.width > x - MARGIN) return t;
-    }
-  }
-  return Infinity;
-}
+  const forward = { x: Math.cos(scene.bearing), y: Math.sin(scene.bearing) };
+  const side = { x: -Math.sin(scene.bearing), y: Math.cos(scene.bearing) };
+  player.x = world.centreX + forward.x * scene.distance;
+  player.y = world.centreY + forward.y * scene.distance;
+  player.angle = scene.bearing;
+  player.health = scene.health;
+  player.hunger = scene.hunger;
+  player.fuel = scene.fuel;
+  player.invuln = 0;
+  player.attackT = 0;
+  player.hurtFlash = scene.health < 50 ? 0.3 : 0;
+  player.step = 1.8;
+  player.moving = 0.6;
 
-/** Of the safe ways to move, the one toward the lowest coin (or the centre); else the one that is hit last. */
-function autopilot(state, horizon) {
-  const player = state.player;
-  let coin = null;
-  for (let index = 0; index < state.items.length; index += 1) {
-    const item = state.items[index];
-    if (item.active && item.kind !== KIND_BLOCK && (coin === null || item.y > coin.y)) coin = item;
+  if (name === 'cover') {
+    state.buildings.push({ id: 'leanTo', x: player.x - forward.x * 96 + side.x * 68, y: player.y - forward.y * 96 + side.y * 68, angle: scene.bearing + 2.6, built: 1, night: 1 });
+    state.buildings.push({ id: 'rack', x: player.x - forward.x * 70 - side.x * 78, y: player.y - forward.y * 70 - side.y * 78, angle: scene.bearing - 2.4, built: 1, night: 1 });
+    const hollow = createHollow(player.x + forward.x * 168 + side.x * 30, player.y + forward.y * 168 + side.y * 30, 1);
+    hollow.born = 1;
+    hollow.stride = 2;
+    state.creatures.push(hollow);
+    state.stats.gathered = 23;
+    state.stats.killed = 2;
+  } else if (name === 'day') {
+    const node = { kind: 'reed', x: player.x + 34, y: player.y - 10, amount: 2, sway: 0.8, spent: false };
+    world.resources.push(node);
+    player.angle = Math.atan2(node.y - player.y, node.x - player.x);
+    state.floaters.push({ x: node.x + 4, y: node.y - 18, text: '+1 reed', colour: '#8fa25a', t: 0.5, life: 1.4 });
+    state.stats.gathered = 31;
+    state.stats.killed = 1;
+  } else if (name === 'night') {
+    const one = createHollow(player.x + forward.x * 122 + side.x * 34, player.y + forward.y * 122 + side.y * 34, 3);
+    one.born = 1;
+    one.health = 34;
+    const two = createHollow(player.x + forward.x * 96 - side.x * 96, player.y + forward.y * 96 - side.y * 96, 3);
+    two.born = 1;
+    two.health = 52;
+    two.flash = 0.25;
+    state.creatures.push(one, two);
+    state.banner = { text: 'The lantern is low — F to stoke.', urgent: true, t: 0.4, life: 5 };
+    state.stats.gathered = 44;
+    state.stats.killed = 7;
+    state.floaters.push({ x: player.x - 18, y: player.y - 34, text: '-13', colour: '#a33a30', t: 0.4, life: 1.4 });
+  } else if (name === 'dawn') {
+    world.beacon.lit = true;
+    state.buildings.push({ id: 'leanTo', x: player.x + side.x * 84 + forward.x * 20, y: player.y + side.y * 84 + forward.y * 20, angle: 0.4, built: 1, night: 3 });
+    state.buildings.push({ id: 'rack', x: player.x - side.x * 76 + forward.x * 34, y: player.y - side.y * 76 + forward.y * 34, angle: -0.6, built: 1, night: 3 });
+    state.banner = { text: 'Night 3 survived.', urgent: false, t: 0.6, life: 6 };
+    state.stats.gathered = 61;
+    state.stats.killed = 9;
   }
-  const target = coin === null ? FIELD.width / 2 : coin.x + coin.width / 2;
-  const centre = player.x + player.width / 2;
-  const wanted = target > centre + 8 ? 1 : target < centre - 8 ? -1 : 0;
-  let best = wanted;
-  let bestTime = timeToHit(state, wanted, horizon);
-  for (let index = 0; index < DIRECTIONS.length && bestTime !== Infinity; index += 1) {
-    const time = timeToHit(state, DIRECTIONS[index], horizon);
-    if (time > bestTime) {
-      bestTime = time;
-      best = DIRECTIONS[index];
-    }
-  }
-  return best;
-}
 
-/**
- * Set `world` to the named scene (start, play or end; any other name is start) and return the
- * screen to draw over it and the best score to show.
- */
-export function stageShot(name, world) {
-  world.reset();
-  if (name !== 'play' && name !== 'end') {
-    for (let index = 0; index < START_SECONDS / STEP; index += 1) world.step(STEP, 0, true);
-    return { screen: SCREEN_TITLE, best: 0 };
-  }
-  const limit = name === 'end' ? END_LIMIT_SECONDS : PLAY_SECONDS;
-  const horizon = name === 'end' ? HORIZON_END : HORIZON_PLAY;
-  for (let index = 0; index < limit / STEP; index += 1) {
-    if (world.step(STEP, autopilot(world.state, horizon), false) & EVENT_OVER) break;
-  }
-  const over = world.state.lives === 0;
-  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
+  return scene;
 }
