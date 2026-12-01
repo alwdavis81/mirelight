@@ -24,7 +24,7 @@ const SCENES = {
     health: 86,
     hunger: 61,
     fuel: 66,
-    inventory: { reed: 6, resin: 4, flint: 2, berry: 5 },
+    inventory: { reed: 6, resin: 4, flint: 2, berry: 5, fish: 0 },
     crafted: { torch: 2, spear: true, leanTo: true, rack: true },
     weather: 'rain',
     heron: { bearing: 1.6, distance: 185 },
@@ -40,7 +40,7 @@ const SCENES = {
     health: 92,
     hunger: 74,
     fuel: 82,
-    inventory: { reed: 8, resin: 2, flint: 1, berry: 6 },
+    inventory: { reed: 8, resin: 2, flint: 1, berry: 6, fish: 3 },
     crafted: { torch: 0, spear: true, leanTo: false, rack: false },
     weather: 'clear',
     tagline: null,
@@ -55,7 +55,7 @@ const SCENES = {
     health: 43,
     hunger: 38,
     fuel: 14,
-    inventory: { reed: 2, resin: 1, flint: 1, berry: 2 },
+    inventory: { reed: 2, resin: 1, flint: 1, berry: 2, fish: 0 },
     crafted: { torch: 2, spear: true, leanTo: true, rack: false },
     weather: 'storm',
     heron: { bearing: 0.25, distance: 200 },
@@ -71,7 +71,7 @@ const SCENES = {
     health: 58,
     hunger: 26,
     fuel: 34,
-    inventory: { reed: 1, resin: 0, flint: 0, berry: 1 },
+    inventory: { reed: 1, resin: 0, flint: 0, berry: 1, fish: 0 },
     crafted: { torch: 1, spear: true, leanTo: true, rack: true },
     weather: 'mist',
     tagline: null,
@@ -140,6 +140,15 @@ export function stageShot(name, state) {
   } else if (name === 'day') {
     const node = { kind: 'reed', x: player.x + 34, y: player.y - 10, amount: 2, sway: 0.8, spent: false };
     world.resources.push(node);
+    // A set trap in the shallows: the newest craft, and where the fish in the pack came from.
+    let trapX = player.x + forward.x * 150;
+    let trapY = player.y + forward.y * 150;
+    for (let i = 0; i < 10 && isLandAt(world, trapX, trapY); i += 1) {
+      trapX += forward.x * 50;
+      trapY += forward.y * 50;
+    }
+    state.buildings.push({ id: 'trap', x: trapX, y: trapY, angle: scene.bearing, built: 1, night: 1 });
+    state.crafted.trap = true;
     player.angle = Math.atan2(node.y - player.y, node.x - player.x);
     state.floaters.push({ x: node.x + 4, y: node.y - 18, text: '+1 reed', colour: '#8fa25a', t: 0.5, life: 1.4 });
     state.stats.gathered = 31;
@@ -169,6 +178,20 @@ export function stageShot(name, state) {
   if (scene.heron) {
     const heron = placeHeron(state, scene.heron.bearing, scene.heron.distance, scene.night);
     if (heron) state.herons.push(heron);
+  }
+
+  // A drowned tree behind the camp gives the cover and the day a landmark to sit against.
+  if (name === 'cover' || name === 'day') {
+    const behind = name === 'cover' ? -190 : -80;
+    const offset = name === 'cover' ? 250 : -150;
+    world.decorations.push({
+      kind: 'deadTree',
+      x: player.x + forward.x * behind + side.x * offset,
+      y: player.y + forward.y * behind + side.y * offset,
+      size: name === 'cover' ? 84 : 74,
+      rot: 0.08,
+      tone: 0.4,
+    });
   }
 
   return scene;

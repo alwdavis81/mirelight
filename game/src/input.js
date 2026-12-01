@@ -12,6 +12,7 @@ export const ACTION_CRAFT_1 = 64;
 export const ACTION_CRAFT_2 = 128;
 export const ACTION_CRAFT_3 = 256;
 export const ACTION_CRAFT_4 = 512;
+export const ACTION_CRAFT_5 = 1024;
 
 const UP = new Set(['ArrowUp', 'KeyW']);
 const DOWN = new Set(['ArrowDown', 'KeyS']);
@@ -28,6 +29,8 @@ const CRAFT = {
   Numpad2: ACTION_CRAFT_2,
   Numpad3: ACTION_CRAFT_3,
   Numpad4: ACTION_CRAFT_4,
+  Digit5: ACTION_CRAFT_5,
+  Numpad5: ACTION_CRAFT_5,
 };
 
 export function createInput(target) {

@@ -44,10 +44,21 @@ export const RECIPES = [
     repeatable: false,
     max: 1,
   },
+  {
+    id: 'trap',
+    name: 'Fish trap',
+    key: '5',
+    cost: { reed: 4, flint: 2 },
+    line: '2 fish at every dawn',
+    repeatable: false,
+    max: 1,
+    /** Set in the water, not on the bank. */
+    inWater: true,
+  },
 ];
 
 export function createCrafted() {
-  return { torch: 0, spear: false, leanTo: false, rack: false };
+  return { torch: 0, spear: false, leanTo: false, rack: false, trap: false };
 }
 
 /** How many of this recipe the run already has. */
@@ -84,6 +95,11 @@ export function craft(state, recipe) {
     addFloater(state, player.x, player.y - 34, 'not enough gathered', '#b5ae9c');
     return null;
   }
+  const trap = recipe.id === 'trap' ? trapSpot(state) : null;
+  if (recipe.id === 'trap' && !trap) {
+    addFloater(state, player.x, player.y - 34, 'stand at the water’s edge', '#b5ae9c');
+    return null;
+  }
   for (const kind of Object.keys(recipe.cost)) state.inventory[kind] -= recipe.cost[kind];
 
   if (recipe.id === 'torch') {
@@ -92,6 +108,10 @@ export function craft(state, recipe) {
   } else if (recipe.id === 'spear') {
     state.crafted.spear = true;
     addFloater(state, player.x, player.y - 34, 'spear in hand', '#e9e2d1');
+  } else if (recipe.id === 'trap' && trap) {
+    state.buildings.push({ id: 'trap', x: trap.x, y: trap.y, angle: player.angle, built: 1, night: state.clock.night });
+    state.crafted.trap = true;
+    addFloater(state, trap.x, trap.y - 24, 'fish trap set', '#e8a13a');
   } else {
     placeBuilding(state, recipe.id);
     state.crafted[recipe.id] = true;
@@ -99,6 +119,23 @@ export function craft(state, recipe) {
   }
   addBurst(state, player.x, player.y, '#e8a13a', 10, 90);
   return 'craft';
+}
+
+/** A patch of open water within reach of the player's aim, for a trap; null if they are on dry land. */
+function trapSpot(state) {
+  const player = state.player;
+  const world = state.world;
+  for (let i = 0; i < 14; i += 1) {
+    const angle = player.angle + (i % 2 === 0 ? 1 : -1) * (0.3 + i * 0.3);
+    const distance = 70 + (i % 3) * 26;
+    const x = player.x + Math.cos(angle) * distance;
+    const y = player.y + Math.sin(angle) * distance;
+    if (x < 40 || y < 40 || x > world.width - 40 || y > world.height - 40) continue;
+    if (isLandAt(world, x, y)) continue;
+    if (Math.hypot(x - world.centreX, y - world.centreY) < WORLD.beaconRadius + 50) continue;
+    return { x, y };
+  }
+  return null;
 }
 
 /** Put a building on dry ground in front of the player, or at their feet if the front is water. */

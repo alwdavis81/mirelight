@@ -124,7 +124,7 @@ function bar(ctx, x, y, w, h, value, colour, label) {
 function drawInventory(ctx, state) {
   const x = 24;
   const y = VIEW.height - SLOT_SIZE - 26;
-  const kinds = ['reed', 'resin', 'flint', 'berry'];
+  const kinds = ['reed', 'resin', 'flint', 'berry', 'fish'];
   ctx.font = `600 11px ${FONT.ui}`;
   ctx.fillStyle = 'rgba(233, 226, 209, 0.5)';
   ctx.fillText('GATHERED', x, y - 10);
@@ -139,7 +139,7 @@ function drawInventory(ctx, state) {
     ctx.font = `700 14px ${FONT.ui}`;
     ctx.textAlign = 'right';
     ctx.fillStyle = state.inventory[kind] > 0 ? COLOURS.bone : 'rgba(181, 174, 156, 0.45)';
-    ctx.fillText(String(state.inventory[kind]), sx + SLOT_SIZE - 6, y + SLOT_SIZE - 6);
+    ctx.fillText(String(state.inventory[kind] ?? 0), sx + SLOT_SIZE - 6, y + SLOT_SIZE - 6);
     ctx.textAlign = 'left';
   }
 }
@@ -189,6 +189,21 @@ export function drawIcon(ctx, kind, scale) {
     ctx.lineTo(3, 0);
     ctx.lineTo(-2, 4);
     ctx.closePath();
+    ctx.fill();
+  } else if (kind === 'fish') {
+    ctx.fillStyle = '#b8cbd0';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 12, 6.5, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-10, 0);
+    ctx.lineTo(-17, -6);
+    ctx.lineTo(-17, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#22392f';
+    ctx.beginPath();
+    ctx.arc(6, -1.5, 1.5, 0, Math.PI * 2);
     ctx.fill();
   } else {
     ctx.fillStyle = '#2d3d2a';
@@ -266,7 +281,7 @@ function drawCrafting(ctx, state) {
   ctx.fillStyle = 'rgba(233, 226, 209, 0.5)';
   ctx.fillText('MAKE', x + 14, y + 18);
   ctx.textAlign = 'right';
-  ctx.fillText('1-4', x + w - 14, y + 18);
+  ctx.fillText('1-5', x + w - 14, y + 18);
   ctx.textAlign = 'left';
 
   for (let i = 0; i < RECIPES.length; i += 1) {

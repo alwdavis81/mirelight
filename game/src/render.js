@@ -8,6 +8,7 @@ import { landRadiusNow, shoreRadiusAt } from './world.js';
 import { lanternRadius } from './player.js';
 import { drawHUD } from './hud.js';
 import { createWeatherLayer } from './weather.js';
+import { createTextureLayer } from './texture.js';
 
 const RING = 180;
 /** The camera's own zoom: a little closer than one world pixel per screen pixel, so the lamplighter
@@ -22,6 +23,7 @@ export function createRenderer(canvas) {
   const lightCtx = lightCanvas.getContext('2d');
   const camera = { x: 0, y: 0 };
   const weatherLayer = createWeatherLayer();
+  const texture = createTextureLayer();
   let clockTime = 0;
   let scale = 1;
   let offsetX = 0;
@@ -95,6 +97,7 @@ export function createRenderer(canvas) {
     drawLighting(state);
     drawFinish(state);
     drawCreatureEyes(state);
+    texture.overlay(ctx, 0.16);
     drawHUD(ctx, state);
   }
 
@@ -108,6 +111,22 @@ export function createRenderer(canvas) {
     const top = camera.y - 80;
     ctx.fillStyle = COLOURS.deep;
     ctx.fillRect(left, top, VIEW.width + 160, VIEW.height + 160);
+
+    // Deep water darkens with distance from the cairn, so the basin reads as depth, not a flat
+    // sheet, and the shoreline has somewhere to fall away to.
+    const shore = landRadiusNow(world);
+    const deep = ctx.createRadialGradient(world.centreX, world.centreY, shore * 0.82, world.centreX, world.centreY, shore * 2.4);
+    deep.addColorStop(0, 'rgba(4, 12, 14, 0)');
+    deep.addColorStop(1, 'rgba(3, 9, 11, 0.58)');
+    ctx.fillStyle = deep;
+    ctx.fillRect(left, top, VIEW.width + 160, VIEW.height + 160);
+
+    // A fine speckle on the surface, so the water has grain like the land.
+    ctx.save();
+    ctx.globalAlpha = 0.7;
+    ctx.fillStyle = texture.speck(ctx);
+    ctx.fillRect(left, top, VIEW.width + 160, VIEW.height + 160);
+    ctx.restore();
 
     const waterRise = 1 - world.landFrac;
     ctx.save();
@@ -165,6 +184,20 @@ export function createRenderer(canvas) {
     ctx.fill();
     ctx.globalAlpha = 1;
 
+    // The ground's own tooth: one patterned fill over the whole marsh.
+    landPath(state, 1.0, 0);
+    ctx.save();
+    ctx.globalAlpha = 0.7;
+    ctx.fillStyle = texture.grain(ctx);
+    ctx.fill();
+    ctx.restore();
+
+    // A dark wet lip just outside the foam, so the land's edge has a drawn contour.
+    landPath(state, 1.0, 9);
+    ctx.strokeStyle = 'rgba(6, 15, 17, 0.5)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
     // The waterline itself: shallow water, a pale lip of foam, and a finer line just outside it.
     landPath(state, 1.0, 16);
     ctx.strokeStyle = 'rgba(74, 131, 124, 0.16)';
@@ -221,9 +254,16 @@ export function createRenderer(canvas) {
       if (!visible(deco.x, deco.y, 40)) continue;
       const depth = (Math.hypot(deco.x - world.centreX, deco.y - world.centreY) / (shoreRadiusAt(world, Math.atan2(deco.y - world.centreY, deco.x - world.centreX)) || 1));
       const submerged = depth > world.landFrac;
-      if (submerged && deco.kind !== 'lily' && deco.kind !== 'reedbed') continue;
+      // A drowned tree still stands out of the water; that is the fen's best silhouette.
+      if (submerged && deco.kind !== 'lily' && deco.kind !== 'reedbed' && deco.kind !== 'deadTree') continue;
       ctx.save();
       ctx.translate(deco.x, deco.y);
+      // Every tuft and stone sits on a shadow, so it is grounded rather than floating.
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+      ctx.beginPath();
+      const shadowWidth = deco.kind === 'deadTree' ? deco.size * 0.26 : deco.size * 0.5;
+      ctx.ellipse(0, 2, shadowWidth, shadowWidth * 0.4, 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.rotate(deco.rot);
       if (deco.kind === 'lily') {
         ctx.fillStyle = COLOURS.moss;
@@ -231,6 +271,49 @@ export function createRenderer(canvas) {
         ctx.beginPath();
         ctx.ellipse(0, 0, deco.size * 0.6, deco.size * 0.34, 0, 0, Math.PI * 2);
         ctx.fill();
+      } else if (deco.kind === 'deadTree') {
+        // A bare trunk with three crooked limbs: no leaves, no canopy, just the shape.
+        const h = deco.size;
+        ctx.strokeStyle = '#20281f';
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(0, 2);
+        ctx.quadraticCurveTo(-3, -h * 0.5, 1, -h);
+        ctx.stroke();
+        ctx.lineWidth = 2.6;
+        for (const [dir, at] of [[-0.55, 0.6], [0.5, 0.7], [-0.15, 0.44]]) {
+          const bx = Math.sin(dir) * h * 0.42;
+          ctx.beginPath();
+          ctx.moveTo(0, -h * at);
+          ctx.quadraticCurveTo(bx * 0.6, -h * (at + 0.18), bx, -h * (at + 0.32));
+          ctx.stroke();
+        }
+        // A pale edge where the lantern finds the bark.
+        ctx.strokeStyle = 'rgba(233, 226, 209, 0.14)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-1, 0);
+        ctx.quadraticCurveTo(-4, -h * 0.5, 0, -h);
+        ctx.stroke();
+      } else if (deco.kind === 'pebble') {
+        ctx.fillStyle = deco.tone > 0.5 ? '#4a544b' : '#39433c';
+        ctx.beginPath();
+        ctx.ellipse(-deco.size * 0.18, 0, deco.size * 0.22, deco.size * 0.13, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(deco.size * 0.2, deco.size * 0.1, deco.size * 0.13, deco.size * 0.09, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (deco.kind === 'crack') {
+        ctx.strokeStyle = 'rgba(12, 18, 14, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-deco.size * 0.5, 0);
+        ctx.lineTo(0, -2);
+        ctx.lineTo(deco.size * 0.5, 1);
+        ctx.moveTo(0, -2);
+        ctx.lineTo(deco.size * 0.2, deco.size * 0.35);
+        ctx.stroke();
       } else if (deco.kind === 'stone') {
         ctx.fillStyle = deco.tone > 0.5 ? '#46504a' : '#3a443f';
         ctx.beginPath();
@@ -272,6 +355,10 @@ export function createRenderer(canvas) {
       const sway = Math.sin(clockTime * 1.1 + node.sway) * 2;
       ctx.save();
       ctx.translate(node.x, node.y);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
+      ctx.beginPath();
+      ctx.ellipse(0, 3, 15, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
       if (dark > 0.15) {
         const glowColour = node.kind === 'resin' ? '#c58b3c' : node.kind === 'berry' ? '#b8495a' : node.kind === 'reed' ? '#8fa25a' : '#8d9aa0';
         ctx.save();
@@ -402,6 +489,32 @@ export function createRenderer(canvas) {
         ctx.moveTo(24, 16);
         ctx.lineTo(28, -2);
         ctx.stroke();
+      } else if (building.id === 'trap') {
+        // A fish trap: a woven basket sunk in the shallows, with a float tied to its rim.
+        ctx.strokeStyle = '#6a5a3a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(0, 8, 26, 11, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.lineWidth = 2;
+        for (let i = -3; i <= 3; i += 1) {
+          ctx.beginPath();
+          ctx.moveTo(i * 7, 8);
+          ctx.lineTo(i * 5, -16);
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.ellipse(0, -16, 15, 6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#c9d2c6';
+        ctx.beginPath();
+        ctx.arc(16, -6, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(95, 214, 196, 0.5)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 10, 32 + Math.sin(clockTime * 2) * 2, 13, 0, 0, Math.PI * 2);
+        ctx.stroke();
       } else {
         // A drying rack: two posts, a crossbar, and strips of berry hung to dry.
         ctx.strokeStyle = '#6a5a3a';
@@ -530,8 +643,8 @@ export function createRenderer(canvas) {
       ctx.quadraticCurveTo(30, -2 - sway, 34, 14);
       ctx.stroke();
       // A rim of the lantern's own colour where the light catches the wet shoulders.
-      ctx.strokeStyle = 'rgba(95, 214, 196, 0.35)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(95, 214, 196, 0.55)';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(-16 * grow, 6);
       ctx.quadraticCurveTo(-20 * grow, -16 - sway, -7 * grow, -23);
@@ -590,14 +703,24 @@ export function createRenderer(canvas) {
 
     // A cloaked lamplighter seen from above: dark oilskin shoulders, a bone hood, and the
     // lantern held out ahead of the body so its light leads the way.
+    // The cloak trails behind the aim, giving the body a silhouette instead of a circle.
+    ctx.fillStyle = '#1a2b24';
+    ctx.beginPath();
+    ctx.ellipse(-Math.cos(player.angle) * 7, -Math.sin(player.angle) * 7 + 4, 15, 12, player.angle, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = '#22392f';
     ctx.beginPath();
     ctx.ellipse(0, 2, 16, 15, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(233, 226, 209, 0.3)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(233, 226, 209, 0.42)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.ellipse(0, 2, 16, 15, 0, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(7, 15, 13, 0.85)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 16.6, 15.6, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = '#16241f';
     ctx.beginPath();
@@ -631,12 +754,13 @@ export function createRenderer(canvas) {
     const lanternY = Math.sin(player.angle) * 12 - 2;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const glow = ctx.createRadialGradient(lanternX, lanternY, 0, lanternX, lanternY, 30);
-    glow.addColorStop(0, '#ffd27a99');
+    const glow = ctx.createRadialGradient(lanternX, lanternY, 0, lanternX, lanternY, 38);
+    glow.addColorStop(0, '#ffd27acc');
+    glow.addColorStop(0.4, '#ffd27a66');
     glow.addColorStop(1, '#ffd27a00');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(lanternX, lanternY, 30, 0, Math.PI * 2);
+    ctx.arc(lanternX, lanternY, 38, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     // The lantern's cage and flame.

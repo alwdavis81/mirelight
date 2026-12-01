@@ -70,7 +70,7 @@ export const LANTERN = {
 /** What the weather takes off the lantern's reach. Same resin, less ground. */
 export const WEATHER = {
   rainLantern: 0.86,
-  stormLantern: 0.78,
+  stormLantern: 0.82,
   mistLantern: 0.94,
 };
 
@@ -93,6 +93,11 @@ export const HUNGER = {
   driedHeal: 8,
   /** Health regained at dawn beside a lean-to. */
   leanToHeal: 40,
+  /** A fish from the trap: the best meal in the fen, and the trap's reason to exist. */
+  fish: 34,
+  fishHeal: 12,
+  /** What the trap holds at each dawn. */
+  trapYield: 2,
   /** Hunger drain multiplier once a drying rack stands. */
   rackDrain: 0.8,
 };
@@ -144,14 +149,14 @@ export const RESOURCE = {
 export const COLOURS = {
   ink: '#08141a',
   deep: '#0a1b20',
-  water: '#173a41',
-  waterLight: '#1d474e',
-  waterEdge: '#4a837c',
-  mire: '#2c4034',
-  moss: '#3a5140',
-  grass: '#48633f',
-  grassLight: '#5a7a4d',
-  mud: '#3a4434',
+  water: '#143840',
+  waterLight: '#1f4c52',
+  waterEdge: '#63a296',
+  mire: '#34462f',
+  moss: '#465a37',
+  grass: '#58713f',
+  grassLight: '#718c4f',
+  mud: '#3d402d',
   bone: '#e9e2d1',
   boneDim: '#b5ae9c',
   amber: '#e8a13a',

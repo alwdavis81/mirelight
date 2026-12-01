@@ -73,15 +73,18 @@ export function createWorld(seed) {
     beacon: { x: centreX, y: centreY, lit: false, glow: 0 },
   };
 
-  buildDecorations(world, random);
+  // Scenery draws from its own streams. Resource placement keeps the original sequence, so the
+  // seeding of the map (and every route tuned to it) does not move when the scenery changes.
+  buildDecorations(world, createRandom(seed ^ 0x2f9a3c11));
+  buildDeadTrees(world, createRandom(seed ^ 0x9e3779b9));
   scatterResources(world, random);
   return world;
 }
 
 /** Tufts, stumps, stones and lilies: the small silhouettes that make the marsh read as a place. */
 function buildDecorations(world, random) {
-  const kinds = ['tuft', 'tuft', 'tuft', 'grass', 'stump', 'stone', 'lily', 'reedbed'];
-  for (let i = 0; i < 640; i += 1) {
+  const kinds = ['tuft', 'tuft', 'tuft', 'grass', 'stump', 'stone', 'lily', 'reedbed', 'pebble', 'pebble', 'crack'];
+  for (let i = 0; i < 980; i += 1) {
     const angle = random() * Math.PI * 2;
     const distance = Math.sqrt(random()) * WORLD.landRadius * 1.06;
     const x = world.centreX + Math.cos(angle) * distance;
@@ -93,6 +96,22 @@ function buildDecorations(world, random) {
       y,
       size: range(random, 11, 26),
       rot: range(random, -0.5, 0.5),
+      tone: random(),
+    });
+  }
+}
+
+/** Drowned trees: the fen's landmarks, tall enough to read at a glance and to break the horizon. */
+function buildDeadTrees(world, random) {
+  for (let i = 0; i < 34; i += 1) {
+    const angle = random() * Math.PI * 2;
+    const distance = 150 + Math.sqrt(random()) * (WORLD.landRadius * 0.98 - 150);
+    world.decorations.push({
+      kind: 'deadTree',
+      x: world.centreX + Math.cos(angle) * distance,
+      y: world.centreY + Math.sin(angle) * distance,
+      size: range(random, 46, 82),
+      rot: range(random, -0.14, 0.14),
       tone: random(),
     });
   }

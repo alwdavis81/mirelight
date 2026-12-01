@@ -255,17 +255,22 @@ function attack(state) {
 
 function eat(state) {
   const player = state.player;
-  if (state.inventory.berry <= 0) {
-    addFloater(state, player.x, player.y - 30, 'no berries', '#b5ae9c');
+  const berries = state.inventory.berry ?? 0;
+  const fish = state.inventory.fish ?? 0;
+  if (berries <= 0 && fish <= 0) {
+    addFloater(state, player.x, player.y - 30, 'no food', '#b5ae9c');
     return null;
   }
   if (player.hunger >= PLAYER.hungerMax - 0.5 && player.health >= PLAYER.healthMax) {
     addFloater(state, player.x, player.y - 30, 'not hungry', '#b5ae9c');
     return null;
   }
-  state.inventory.berry -= 1;
-  const value = state.crafted.rack ? HUNGER.driedBerry : HUNGER.berry;
-  const heal = state.crafted.rack ? HUNGER.driedHeal : HUNGER.berryHeal;
+  // Fish first when the body is hurt; berries otherwise, so the better meal is saved for the wound.
+  const useFish = fish > 0 && (player.health < 70 || berries <= 0);
+  const value = useFish ? HUNGER.fish : state.crafted.rack ? HUNGER.driedBerry : HUNGER.berry;
+  const heal = useFish ? HUNGER.fishHeal : state.crafted.rack ? HUNGER.driedHeal : HUNGER.berryHeal;
+  if (useFish) state.inventory.fish -= 1;
+  else state.inventory.berry -= 1;
   const beforeHunger = player.hunger;
   const beforeHealth = player.health;
   player.hunger = Math.min(PLAYER.hungerMax, player.hunger + value);

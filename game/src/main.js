@@ -13,7 +13,7 @@ import { disperseCreatures, resetCreatures, updateCreatures } from './creatures.
 import { disperseHerons, resetHerons, updateHerons } from './heron.js';
 import { weatherForNight } from './weather.js';
 import { createRenderer } from './render.js';
-import { ACTION_CONFIRM, ACTION_CRAFT_1, ACTION_CRAFT_2, ACTION_CRAFT_3, ACTION_CRAFT_4, ACTION_GATHER, ACTION_PAUSE, createInput } from './input.js';
+import { ACTION_CONFIRM, ACTION_CRAFT_1, ACTION_CRAFT_2, ACTION_CRAFT_3, ACTION_CRAFT_4, ACTION_CRAFT_5, ACTION_GATHER, ACTION_PAUSE, createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { stageShot } from './shots.js';
 
@@ -54,7 +54,7 @@ function createState(seed) {
     world,
     player: createPlayer(world),
     clock: createClock(),
-    inventory: { reed: 0, resin: 0, flint: 0, berry: 0 },
+    inventory: { reed: 0, resin: 0, flint: 0, berry: 0, fish: 0 },
     crafted: createCrafted(),
     buildings: [],
     creatures: [],
@@ -85,7 +85,7 @@ function startRun() {
   state.world = createWorld(state.seed);
   resetPlayer(state.player, state.world);
   resetClock(state.clock);
-  state.inventory = { reed: 0, resin: 0, flint: 0, berry: 0 };
+  state.inventory = { reed: 0, resin: 0, flint: 0, berry: 0, fish: 0 };
   state.crafted = createCrafted();
   state.buildings.length = 0;
   state.particles.length = 0;
@@ -130,6 +130,11 @@ function handlePhaseEvents(events) {
       disperseCreatures(state);
       disperseHerons(state);
       audio.play('dawn');
+      const trap = state.buildings.find((b) => b.id === 'trap');
+      if (trap) {
+        state.inventory.fish += HUNGER.trapYield;
+        addFloater(state, trap.x, trap.y - 24, `+${HUNGER.trapYield} fish`, '#cfd8cf');
+      }
       const camp = nearBuilding(state, 'leanTo', 240);
       if (camp && state.player.health < 100) {
         state.player.health = Math.min(100, state.player.health + HUNGER.leanToHeal);
@@ -203,6 +208,7 @@ function handlePlayActions(actions) {
   if (actions & ACTION_CRAFT_2) cue = craft(state, RECIPES[1]) ?? cue;
   if (actions & ACTION_CRAFT_3) cue = craft(state, RECIPES[2]) ?? cue;
   if (actions & ACTION_CRAFT_4) cue = craft(state, RECIPES[3]) ?? cue;
+  if (actions & ACTION_CRAFT_5) cue = craft(state, RECIPES[4]) ?? cue;
   if (cue && cue !== 'win') audio.play(cue);
 }
 
