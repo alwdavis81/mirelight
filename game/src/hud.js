@@ -4,7 +4,7 @@
 // from this art.
 
 import { COLOURS, FONT, LANTERN, PLAYER, SCREENS, VIEW } from './config.js';
-import { objectiveFor, phaseRemaining } from './daynight.js';
+import { nightsSurvived, objectiveFor, phaseRemaining } from './daynight.js';
 import { RECIPES, builtCount, canAfford, recipeCost } from './crafting.js';
 
 const SLOT_SIZE = 58;
@@ -33,6 +33,7 @@ export function drawHUD(ctx, state) {
   drawNight(ctx, state);
   drawCrafting(ctx, state);
   drawObjective(ctx, state);
+  drawWounded(ctx, state);
   drawBanner(ctx, state);
   drawPrompt(ctx, state);
   if (state.tagline) drawTagline(ctx, state.tagline);
@@ -63,14 +64,22 @@ function drawVitals(ctx, state) {
   ctx.font = `600 11px ${FONT.ui}`;
   ctx.textAlign = 'left';
 
-  bar(ctx, x + 16, y + 14, 190, 12, player.health / PLAYER.healthMax, COLOURS.bone, 'BODY');
-  text(ctx, `${Math.ceil(player.health)}`, x + 220, y + 25, COLOURS.boneDim, 11);
+  const pulse = 0.6 + Math.sin(performance.now() / 240) * 0.4;
+  const hurt = player.health <= PLAYER.lowHealth;
+  bar(ctx, x + 16, y + 14, 190, 12, player.health / PLAYER.healthMax, hurt ? COLOURS.blood : COLOURS.bone, 'BODY');
+  text(ctx, `${Math.ceil(player.health)}`, x + 220, y + 25, hurt ? COLOURS.blood : COLOURS.boneDim, 11);
+  if (hurt) {
+    ctx.globalAlpha = pulse;
+    ctx.strokeStyle = COLOURS.blood;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(x + 4, y + 4, 288, 26);
+    ctx.globalAlpha = 1;
+  }
   bar(ctx, x + 16, y + 40, 190, 10, player.hunger / PLAYER.hungerMax, COLOURS.amber, 'HUNGER');
   text(ctx, `${Math.ceil(player.hunger)}`, x + 220, y + 49, COLOURS.amberDim, 11);
   bar(ctx, x + 16, y + 66, 190, 10, player.fuel / PLAYER.fuelMax, COLOURS.teal, 'LANTERN');
 
   const low = player.fuel < LANTERN.lowFuel;
-  const pulse = 0.6 + Math.sin(performance.now() / 240) * 0.4;
   ctx.fillStyle = low ? COLOURS.blood : COLOURS.tealDim;
   text(ctx, low ? 'STOKE (F)' : `${Math.round(player.fuel)}`, x + 220, y + 75, low ? COLOURS.blood : COLOURS.tealDim, 11);
   if (low) {
@@ -316,6 +325,34 @@ function drawBanner(ctx, state) {
   ctx.textAlign = 'left';
 }
 
+// The final minute of a night can leave the body bar almost empty without any one hit to blame.
+// Say it plainly, under the objective, so the run is read before it is lost.
+function drawWounded(ctx, state) {
+  const player = state.player;
+  if (player.health > PLAYER.lowHealth) return;
+  const sinking = player.health <= PLAYER.lowHealth / 2;
+  const label = sinking ? 'BODY FAILING — EAT BERRIES (Q)' : 'BODY LOW — EAT BERRIES (Q)';
+  const pulse = 0.7 + Math.sin(performance.now() / 220) * 0.3;
+  ctx.font = `700 13px ${FONT.ui}`;
+  const width = ctx.measureText(label).width;
+  const x = VIEW.width / 2;
+  const y = 76;
+  ctx.fillStyle = 'rgba(12, 6, 8, 0.72)';
+  ctx.fillRect(x - width / 2 - 16, y - 17, width + 32, 26);
+  ctx.globalAlpha = pulse;
+  ctx.strokeStyle = COLOURS.blood;
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(x - width / 2 - 16, y - 17, width + 32, 26);
+  ctx.textAlign = 'center';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = COLOURS.blood;
+  ctx.fillText(label, x, y);
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+}
+
 function drawPrompt(ctx, state) {
   if (!state.prompt) return;
   ctx.font = `600 13px ${FONT.ui}`;
@@ -415,10 +452,10 @@ function drawEnd(ctx, state, won) {
   ctx.shadowBlur = 0;
   ctx.font = `italic 500 18px ${FONT.title}`;
   ctx.fillStyle = won ? COLOURS.teal : COLOURS.boneDim;
-  ctx.fillText(won ? 'Night 3 survived. The water gives the ground back.' : 'Three nights, and the lantern went out.', cx, 296);
+  ctx.fillText(won ? 'Night 3 survived. The water gives the ground back.' : 'The water takes its ring, and then the rest.', cx, 296);
 
   const lines = [
-    `nights survived   ${Math.max(0, state.clock.night - (state.clock.phase === 'day' && state.clock.night === 1 ? 1 : 0))}`,
+    `nights survived   ${nightsSurvived(state.clock)}`,
     `gathered          ${state.stats.gathered}`,
     `hollows released  ${state.stats.killed}`,
   ];

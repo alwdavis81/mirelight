@@ -230,6 +230,11 @@ export async function launch({ width = 1280, height = 720 } = {}) {
         errors.push(message.params.args.map((arg) => arg.value ?? arg.description).join(' '));
       }
     };
+    // A tab can go away mid-run (a crash, a closed target): record it instead of letting the
+    // net socket throw an unhandled 'error' that takes the whole tool down with it.
+    socket.socket.on('error', (error) => {
+      errors.push(`socket: ${error.message}`);
+    });
     await socket.send('Page.enable');
     await socket.send('Runtime.enable');
     await socket.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });

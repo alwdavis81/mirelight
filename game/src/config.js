@@ -32,6 +32,8 @@ export const PLAYER = {
   accel: 1500,
   friction: 1100,
   healthMax: 100,
+  /** At or below this the HUD marks the body as low and warns to eat. */
+  lowHealth: 35,
   hungerMax: 100,
   fuelMax: 100,
   /** How close a node must be to gather it. */
@@ -40,9 +42,10 @@ export const PLAYER = {
   attackCooldown: 0.42,
   attackReach: 64,
   attackArc: 1.6,
-  attackDamage: 34,
+  /** Two spear thrusts release a Hollow on every night; the third night should not be a slog. */
+  attackDamage: 40,
   /** Seconds of mercy after a hit. */
-  invuln: 0.8,
+  invuln: 0.9,
   startFuel: 72,
   startHunger: 82,
   startHealth: 100,
@@ -60,8 +63,8 @@ export const LANTERN = {
   lowFuel: 28,
   /** Damage a second in total darkness once the fuel is out. */
   darkDamage: 7,
-  /** Light burns a Hollow that stands inside it. */
-  hollowBurn: 9,
+  /** Light burns a Hollow that stands inside it. The lantern is the first line of defense. */
+  hollowBurn: 14,
 };
 
 export const CYCLE = {
@@ -78,8 +81,11 @@ export const HUNGER = {
   /** A berry eaten raw, and a berry dried on the rack. */
   berry: 24,
   driedBerry: 40,
+  /** A berry also warms the body: a little raw, more when dried. */
+  berryHeal: 4,
+  driedHeal: 8,
   /** Health regained at dawn beside a lean-to. */
-  leanToHeal: 26,
+  leanToHeal: 40,
   /** Hunger drain multiplier once a drying rack stands. */
   rackDrain: 0.8,
 };
@@ -89,8 +95,9 @@ export const HOLLOW = {
   speed: 60,
   speedPerNight: 9,
   health: 60,
-  damage: 13,
+  damage: 10,
   spawnEvery: 1.9,
+  /** The first night's pack, and how many more each later night adds. */
   maxBase: 3,
   maxPerNight: 2,
   /** Inside the lantern's light a Hollow wades slowly and burns. */

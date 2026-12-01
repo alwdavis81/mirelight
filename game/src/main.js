@@ -3,11 +3,11 @@
 // up, and the renderer paints whatever is there. ?shot=cover|day|night|dawn stages one screenshot
 // frame instead of playing.
 
-import { BEST_KEY, MAX_FRAME, SCREENS, STEP } from './config.js';
+import { BEST_KEY, HUNGER, MAX_FRAME, SCREENS, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createWorld, updateWater } from './world.js';
 import { applyActions, createPlayer, gatherNearest, resetPlayer, updatePlayer, addFloater } from './player.js';
-import { PHASE_AFTER, PHASE_DAWN, PHASE_NIGHT, createClock, phaseBanner, resetClock, updateClock } from './daynight.js';
+import { PHASE_AFTER, PHASE_DAWN, PHASE_NIGHT, createClock, nightsSurvived, phaseBanner, resetClock, updateClock } from './daynight.js';
 import { RECIPES, craft, createCrafted, nearBeacon, nearBuilding, tryLightBeacon } from './crafting.js';
 import { disperseCreatures, resetCreatures, updateCreatures } from './creatures.js';
 import { createRenderer } from './render.js';
@@ -100,17 +100,10 @@ function startRun() {
   announce('Mirelight. Day 1. Gather reed and resin before dusk.');
 }
 
-function nightsSurvived() {
-  const clock = state.clock;
-  if (clock.phase === PHASE_AFTER) return 3;
-  if (clock.phase === PHASE_DAWN) return clock.night;
-  return Math.max(0, clock.night - 1);
-}
-
 function endRun(won) {
   if (state.screen === SCREENS.dead || state.screen === SCREENS.win) return;
   state.screen = won ? SCREENS.win : SCREENS.dead;
-  const nights = won ? 3 : nightsSurvived();
+  const nights = won ? 3 : nightsSurvived(state.clock);
   if (nights > state.best) {
     state.best = nights;
     saveBest(nights);
@@ -133,8 +126,8 @@ function handlePhaseEvents(events) {
       audio.play('dawn');
       const camp = nearBuilding(state, 'leanTo', 240);
       if (camp && state.player.health < 100) {
-        state.player.health = Math.min(100, state.player.health + 26);
-        addFloater(state, state.player.x, state.player.y - 30, '+26 rest', '#e9e2d1');
+        state.player.health = Math.min(100, state.player.health + HUNGER.leanToHeal);
+        addFloater(state, state.player.x, state.player.y - 30, `+${HUNGER.leanToHeal} rest`, '#e9e2d1');
       }
       announce(`Dawn. Night ${state.clock.night} survived.`);
     } else if (event === 'lastDawn') {
@@ -217,9 +210,15 @@ function updatePrompt() {
     } else {
       state.prompt = 'The cairn waits for the third night.';
     }
-  } else {
-    state.prompt = null;
+    return;
   }
+  // The fen's cold is damage with no attacker; say so, rather than letting the body bar drain
+  // in silence while the player wades.
+  if (state.player.inWater) {
+    state.prompt = 'Wading — the cold is taking your strength.';
+    return;
+  }
+  state.prompt = null;
 }
 
 function runGame() {

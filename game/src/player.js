@@ -241,9 +241,17 @@ function eat(state) {
   }
   state.inventory.berry -= 1;
   const value = state.crafted.rack ? HUNGER.driedBerry : HUNGER.berry;
+  const heal = state.crafted.rack ? HUNGER.driedHeal : HUNGER.berryHeal;
+  const beforeHunger = player.hunger;
+  const beforeHealth = player.health;
   player.hunger = Math.min(PLAYER.hungerMax, player.hunger + value);
-  player.health = Math.min(PLAYER.healthMax, player.health + 2);
-  addFloater(state, player.x, player.y - 30, `+${value} hunger`, '#e8a13a');
+  player.health = Math.min(PLAYER.healthMax, player.health + heal);
+  const fed = Math.round(player.hunger - beforeHunger);
+  const healed = Math.round(player.health - beforeHealth);
+  const parts = [];
+  if (fed > 0) parts.push(`+${fed} hunger`);
+  if (healed > 0) parts.push(`+${healed} body`);
+  addFloater(state, player.x, player.y - 30, parts.join('  ') || 'a little warmth', '#e8a13a');
   return 'eat';
 }
 

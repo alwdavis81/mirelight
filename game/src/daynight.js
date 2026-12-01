@@ -32,6 +32,13 @@ export function resetClock(clock) {
   clock.darkness = 0;
 }
 
+/** How many nights this run has actually survived. A death during a night does not count it. */
+export function nightsSurvived(clock) {
+  if (clock.phase === PHASE_AFTER) return CYCLE.nights;
+  if (clock.phase === PHASE_DAWN) return clock.night;
+  return Math.max(0, clock.night - 1);
+}
+
 /**
  * Advance the clock by dt and return the events that fell in that step: 'nightfall', 'dawn',
  * 'lastDawn' (the third night survived) or nothing.

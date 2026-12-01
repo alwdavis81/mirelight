@@ -51,8 +51,13 @@ export function updateCreatures(state, dt, clock) {
 
   if (clock.phase === PHASE_NIGHT) {
     state.spawnTimer -= dt;
-    const cap = HOLLOW.maxBase + clock.night * HOLLOW.maxPerNight;
-    if (state.spawnTimer <= 0 && state.creatures.length < cap) {
+    // The fen holds its breath just before dawn: no new Hollows in the last five seconds, so the
+    // last stretch is a fight against the pack already there rather than an endless stream.
+    const lastBreath = clock.length - clock.time < 5;
+    // Night 1 carries the base pack; each later night adds two more. Nine at once made the third
+    // night a wall rather than a climax.
+    const cap = HOLLOW.maxBase + (clock.night - 1) * HOLLOW.maxPerNight;
+    if (!lastBreath && state.spawnTimer <= 0 && state.creatures.length < cap) {
       spawnHollow(state, clock);
       state.spawnTimer = Math.max(0.7, HOLLOW.spawnEvery - clock.night * 0.15);
     }

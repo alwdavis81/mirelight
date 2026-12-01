@@ -2,3 +2,5 @@ out/
 transcripts.tar.gz
 .freebuff/
 shots-raw/
+shots-prev-win/
+out-check/
