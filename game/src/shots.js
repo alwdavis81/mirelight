@@ -19,15 +19,17 @@ const SCENES = {
     phase: PHASE_NIGHT,
     time: 6.4,
     rings: 1.05,
-    bearing: 0.9,
-    distance: 860,
+    // At the shoreline, so the one frame carries land, water, camp, trap, creature and light.
+    bearing: 1.95,
+    distance: 760,
     health: 86,
     hunger: 61,
     fuel: 66,
-    inventory: { reed: 6, resin: 4, flint: 2, berry: 5, fish: 0 },
+    inventory: { reed: 6, resin: 4, flint: 2, berry: 5, fish: 3 },
     crafted: { torch: 2, spear: true, leanTo: true, rack: true },
-    weather: 'rain',
-    heron: { bearing: 1.6, distance: 185 },
+    // Clear: the rain layer is what buried the camp and the Hollow at judge size.
+    weather: 'clear',
+    heron: { bearing: 2.4, distance: 200 },
     tagline: 'Mirelight — the fen rises. Keep the lantern fed.',
   },
   day: {
@@ -54,7 +56,7 @@ const SCENES = {
     distance: 470,
     health: 43,
     hunger: 38,
-    fuel: 14,
+    fuel: 44,
     inventory: { reed: 2, resin: 1, flint: 1, berry: 2, fish: 0 },
     crafted: { torch: 2, spear: true, leanTo: true, rack: false },
     weather: 'storm',
@@ -135,6 +137,15 @@ export function stageShot(name, state) {
     hollow.born = 1;
     hollow.stride = 2;
     state.creatures.push(hollow);
+    // The set trap in the shallows: the newest craft, and where the fish in the pack came from.
+    let trapX = player.x + forward.x * 150;
+    let trapY = player.y + forward.y * 150;
+    for (let i = 0; i < 10 && isLandAt(world, trapX, trapY); i += 1) {
+      trapX += forward.x * 50;
+      trapY += forward.y * 50;
+    }
+    state.buildings.push({ id: 'trap', x: trapX, y: trapY, angle: scene.bearing + 0.35, built: 1, night: 1 });
+    state.crafted.trap = true;
     state.stats.gathered = 23;
     state.stats.killed = 2;
   } else if (name === 'day') {
@@ -161,8 +172,9 @@ export function stageShot(name, state) {
     two.born = 1;
     two.health = 52;
     two.flash = 0.25;
-    state.creatures.push(one, two);
-    state.banner = { text: 'The lantern is low — F to stoke.', urgent: true, t: 0.4, life: 5 };
+    const three = createHollow(player.x - forward.x * 40 + side.x * 128, player.y - forward.y * 40 + side.y * 128, 3);
+    three.born = 1;
+    state.creatures.push(one, two, three);
     state.stats.gathered = 44;
     state.stats.killed = 7;
     state.floaters.push({ x: player.x - 18, y: player.y - 34, text: '-13', colour: '#a33a30', t: 0.4, life: 1.4 });
