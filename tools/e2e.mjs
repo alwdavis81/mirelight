@@ -8,6 +8,8 @@ import { launch, sleep } from './cdp.mjs';
 const BASE = process.env.SHOT_BASE || 'http://localhost:8080';
 const SEED = Number.parseInt(process.env.E2E_SEED ?? '', 10);
 const MAX_MS = Number(process.env.E2E_MAX_MS || 12 * 60 * 1000);
+/** Verification knob: on night 2 the bot wades out and stands in the shallows, so a heron must answer. */
+const WADE = process.env.E2E_WADE === '1';
 const TICK = 110;
 const ZOOM = 1.16;
 
@@ -269,6 +271,18 @@ function decide(state) {
     return { move: evade, press: 'KeyQ', why: 'eat' };
   }
 
+  if (WADE && state.phase === 'night' && state.night === 2 && state.remaining < 48 && state.remaining > 18 && state.health > 40) {
+    const outward = { x: state.px - state.cx, y: state.py - state.cy };
+    const len = Math.hypot(outward.x, outward.y) || 1;
+    if (state.inWater && state.health < 30) return { move: heading(state, { x: state.cx, y: state.cy }), why: 'wade hurt, back to land' };
+    const move = state.inWater ? { x: 0, y: 0 } : { x: outward.x / len, y: outward.y / len };
+    const out = { move, why: state.inWater ? 'stand in the water' : 'wade out for the heron' };
+    const nearest = state.hollows[0];
+    if (nearest) out.mouse = { x: nearest.x, y: nearest.y };
+    if (nearest && nearest.d < 76) out.press = 'Space';
+    return out;
+  }
+
   // The depth field is invisible: a human sees the waterline, but the bot follows the same rule.
   if (state.inWater) {
     return { move: heading(state, { x: state.cx, y: state.cy }), why: 'out of the water' };
@@ -371,7 +385,8 @@ function describe(state) {
   const kinds = Object.entries(state.inv).map(([kind, n]) => `${kind[0]}${n}`).join(' ');
   const built = ['spear', 'leanTo', 'rack'].filter((id) => state.crafted[id]).join(',') || 'none';
   const hollows = state.hollows.length > 0 ? state.hollows[0].d.toFixed(0) : '-';
-  return `${state.phase} ${state.night} t=${state.total.toFixed(1)} left=${state.remaining.toFixed(0)} hp=${state.health.toFixed(0)} hun=${state.hunger.toFixed(0)} fuel=${state.fuel.toFixed(0)} inv=${kinds} built=${built} torch=${state.crafted.torch} hollow=${hollows} kills=${state.stats.killed} got=${state.stats.gathered}`;
+  const heron = state.herons && state.herons.length > 0 ? state.herons[0].d.toFixed(0) : '-';
+  return `${state.phase} ${state.night} t=${state.total.toFixed(1)} left=${state.remaining.toFixed(0)} hp=${state.health.toFixed(0)} hun=${state.hunger.toFixed(0)} fuel=${state.fuel.toFixed(0)} inv=${kinds} built=${built} torch=${state.crafted.torch} hollow=${hollows} heron=${heron} kills=${state.stats.killed} got=${state.stats.gathered}`;
 }
 
 async function main() {
