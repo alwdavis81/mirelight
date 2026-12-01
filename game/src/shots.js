@@ -26,7 +26,7 @@ const SCENES = {
     hunger: 61,
     fuel: 66,
     inventory: { reed: 6, resin: 4, flint: 2, berry: 5, fish: 3 },
-    crafted: { torch: 2, spear: true, leanTo: true, rack: true },
+    crafted: { torch: 3, spear: true, leanTo: true, rack: true },
     // Clear: the rain layer is what buried the camp and the Hollow at judge size.
     weather: 'clear',
     heron: { bearing: 2.4, distance: 200 },
@@ -56,9 +56,9 @@ const SCENES = {
     distance: 470,
     health: 43,
     hunger: 38,
-    fuel: 44,
+    fuel: 56,
     inventory: { reed: 2, resin: 1, flint: 1, berry: 2, fish: 0 },
-    crafted: { torch: 2, spear: true, leanTo: true, rack: false },
+    crafted: { torch: 3, spear: true, leanTo: true, rack: false },
     weather: 'storm',
     heron: { bearing: 0.25, distance: 200 },
     tagline: null,
@@ -165,14 +165,17 @@ export function stageShot(name, state) {
     state.stats.gathered = 31;
     state.stats.killed = 1;
   } else if (name === 'night') {
-    const one = createHollow(player.x + forward.x * 122 + side.x * 34, player.y + forward.y * 122 + side.y * 34, 3);
+    // The last night spent backed against the camp: house, Hollows and heron all inside the one pool
+    // of light, because outside it there is nothing to see once the frame is a thumbnail.
+    state.buildings.push({ id: 'leanTo', x: player.x - forward.x * 78 + side.x * 62, y: player.y - forward.y * 78 + side.y * 62, angle: scene.bearing + 2.5, built: 1, night: 3 });
+    const one = createHollow(player.x + forward.x * 98 + side.x * 44, player.y + forward.y * 98 + side.y * 44, 3);
     one.born = 1;
     one.health = 34;
-    const two = createHollow(player.x + forward.x * 96 - side.x * 96, player.y + forward.y * 96 - side.y * 96, 3);
+    const two = createHollow(player.x + forward.x * 64 - side.x * 86, player.y + forward.y * 64 - side.y * 86, 3);
     two.born = 1;
     two.health = 52;
     two.flash = 0.25;
-    const three = createHollow(player.x - forward.x * 40 + side.x * 128, player.y - forward.y * 40 + side.y * 128, 3);
+    const three = createHollow(player.x - forward.x * 32 + side.x * 94, player.y - forward.y * 32 + side.y * 94, 3);
     three.born = 1;
     state.creatures.push(one, two, three);
     state.stats.gathered = 44;
