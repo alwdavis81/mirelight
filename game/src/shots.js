@@ -43,7 +43,7 @@ const SCENES = {
     hunger: 74,
     fuel: 82,
     inventory: { reed: 8, resin: 2, flint: 1, berry: 6, fish: 3 },
-    crafted: { torch: 0, spear: true, leanTo: false, rack: false },
+    crafted: { torch: 0, spear: true, leanTo: true, rack: true },
     weather: 'clear',
     tagline: null,
   },
@@ -149,6 +149,10 @@ export function stageShot(name, state) {
     state.stats.gathered = 23;
     state.stats.killed = 2;
   } else if (name === 'day') {
+    // Daylight shows the whole loop in one frame: the camp that was built, the trap set in the
+    // shallows, and a handful of reed coming in.
+    state.buildings.push({ id: 'leanTo', x: player.x - forward.x * 98 + side.x * 64, y: player.y - forward.y * 98 + side.y * 64, angle: scene.bearing + 2.6, built: 1, night: 2 });
+    state.buildings.push({ id: 'rack', x: player.x - forward.x * 64 - side.x * 76, y: player.y - forward.y * 64 - side.y * 76, angle: scene.bearing - 2.4, built: 1, night: 2 });
     const node = { kind: 'reed', x: player.x + 34, y: player.y - 10, amount: 2, sway: 0.8, spent: false };
     world.resources.push(node);
     // A set trap in the shallows: the newest craft, and where the fish in the pack came from.
