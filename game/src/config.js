@@ -67,6 +67,13 @@ export const LANTERN = {
   hollowBurn: 14,
 };
 
+/** What the weather takes off the lantern's reach. Same resin, less ground. */
+export const WEATHER = {
+  rainLantern: 0.86,
+  stormLantern: 0.78,
+  mistLantern: 0.94,
+};
+
 export const CYCLE = {
   daySeconds: 90,
   nightSeconds: 60,
@@ -104,6 +111,24 @@ export const HOLLOW = {
   lightSlow: 0.5,
   /** Hits knock a Hollow back this far, so the spear buys room. */
   knockback: 90,
+};
+
+/** The heron: a water-bound hunter that makes the rising water dangerous, not just small. */
+export const HERON = {
+  /** The first night with a heron in it. */
+  firstNight: 2,
+  /** Two at most, and only on the last night. */
+  max: 2,
+  radius: 14,
+  speed: 48,
+  speedPerNight: 5,
+  health: 110,
+  healthPerNight: 10,
+  /** It hits as hard as a Hollow's touch, and only ever lands in the water. */
+  damage: 10,
+  /** How far past its body the beak reaches. */
+  reach: 34,
+  spawnEvery: 16,
 };
 
 export const RESOURCE = {

@@ -6,26 +6,28 @@
 import { CYCLE, SCREENS, WORLD } from './config.js';
 import { createCrafted } from './crafting.js';
 import { createHollow } from './creatures.js';
+import { createHeron } from './heron.js';
 import { PHASE_AFTER, PHASE_DAWN, PHASE_DAY, PHASE_NIGHT, darknessAt } from './daynight.js';
 import { resetPlayer } from './player.js';
-import { createWorld } from './world.js';
+import { createWorld, isLandAt } from './world.js';
 
 const RISE = WORLD.risePerNight / WORLD.landRadius;
 
 const SCENES = {
   cover: {
-    night: 1,
+    night: 2,
     phase: PHASE_NIGHT,
-    time: 3.4,
-    rings: 0.06,
+    time: 6.4,
+    rings: 1.05,
     bearing: 0.9,
-    distance: 1040,
+    distance: 860,
     health: 86,
     hunger: 61,
-    fuel: 58,
+    fuel: 66,
     inventory: { reed: 6, resin: 4, flint: 2, berry: 5 },
-    crafted: { torch: 1, spear: true, leanTo: true, rack: true },
-    weather: 'mist',
+    crafted: { torch: 2, spear: true, leanTo: true, rack: true },
+    weather: 'rain',
+    heron: { bearing: 1.6, distance: 185 },
     tagline: 'Mirelight — the fen rises. Keep the lantern fed.',
   },
   day: {
@@ -49,13 +51,14 @@ const SCENES = {
     time: 34,
     rings: 2 + 34 / CYCLE.nightSeconds,
     bearing: 0.95,
-    distance: 300,
+    distance: 470,
     health: 43,
     hunger: 38,
     fuel: 14,
     inventory: { reed: 2, resin: 1, flint: 1, berry: 2 },
     crafted: { torch: 2, spear: true, leanTo: true, rack: false },
-    weather: 'rain',
+    weather: 'storm',
+    heron: { bearing: 0.25, distance: 200 },
     tagline: null,
   },
   dawn: {
@@ -86,6 +89,7 @@ export function stageShot(name, state) {
   Object.assign(state.crafted, scene.crafted);
   state.buildings = [];
   state.creatures = [];
+  state.herons = [];
   state.particles = [];
   state.floaters = [];
   state.stats = { gathered: 41, killed: 5, nights: 0 };
@@ -127,7 +131,7 @@ export function stageShot(name, state) {
   if (name === 'cover') {
     state.buildings.push({ id: 'leanTo', x: player.x - forward.x * 96 + side.x * 68, y: player.y - forward.y * 96 + side.y * 68, angle: scene.bearing + 2.6, built: 1, night: 1 });
     state.buildings.push({ id: 'rack', x: player.x - forward.x * 70 - side.x * 78, y: player.y - forward.y * 70 - side.y * 78, angle: scene.bearing - 2.4, built: 1, night: 1 });
-    const hollow = createHollow(player.x + forward.x * 168 + side.x * 30, player.y + forward.y * 168 + side.y * 30, 1);
+    const hollow = createHollow(player.x + forward.x * 128 + side.x * 26, player.y + forward.y * 128 + side.y * 26, 2);
     hollow.born = 1;
     hollow.stride = 2;
     state.creatures.push(hollow);
@@ -162,5 +166,28 @@ export function stageShot(name, state) {
     state.stats.killed = 9;
   }
 
+  if (scene.heron) {
+    const heron = placeHeron(state, scene.heron.bearing, scene.heron.distance, scene.night);
+    if (heron) state.herons.push(heron);
+  }
+
   return scene;
+}
+
+/** Walk out along a bearing until the ground is under water, then stand a heron in it. */
+function placeHeron(state, bearing, distance, night) {
+  const world = state.world;
+  let d = distance;
+  for (let i = 0; i < 14; i += 1) {
+    const x = state.player.x + Math.cos(bearing) * d;
+    const y = state.player.y + Math.sin(bearing) * d;
+    if (x > 40 && y > 40 && x < world.width - 40 && y < world.height - 40 && !isLandAt(world, x, y)) {
+      const heron = createHeron(x, y, night);
+      heron.born = 1;
+      heron.stride = 1.2;
+      return heron;
+    }
+    d += 55;
+  }
+  return null;
 }

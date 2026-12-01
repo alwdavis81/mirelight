@@ -5,6 +5,7 @@
 import { HUNGER, LANTERN, PLAYER, RESOURCE } from './config.js';
 import { ACTION_ATTACK, ACTION_EAT, ACTION_STOKE } from './input.js';
 import { isLandAt, nearestNode, takeFromNode } from './world.js';
+import { lanternShare } from './weather.js';
 
 export function createPlayer(world) {
   return {
@@ -52,7 +53,8 @@ export function lanternRadius(state) {
   let radius = LANTERN.baseRadius + torches * LANTERN.torchBonus;
   if (state.player.fuel <= 0) radius *= 0.22;
   else if (state.player.fuel < LANTERN.lowFuel) radius *= 0.62 + 0.38 * (state.player.fuel / LANTERN.lowFuel);
-  return radius;
+  // Rain and storm cut the reach; the fuel still burns at the same rate, which is the trade.
+  return radius * lanternShare(state.weather ?? 'clear');
 }
 
 /** Push a line of feedback up over a point in the world (the HUD-free kind of message). */
@@ -222,6 +224,28 @@ function attack(state) {
       addFloater(state, hollow.x, hollow.y - 20, 'released', '#5fd6c4');
     }
   }
+  // The heron is not a Hollow: the spear still reaches it, and it folds the same way.
+  for (const heron of state.herons ?? []) {
+    if (heron.dead) continue;
+    const dx = heron.x - player.x;
+    const dy = heron.y - player.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > PLAYER.attackReach + heron.radius) continue;
+    let delta = Math.atan2(dy, dx) - player.angle;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    if (Math.abs(delta) > PLAYER.attackArc / 2) continue;
+    heron.health -= PLAYER.attackDamage;
+    heron.flash = 1;
+    hit = true;
+    addBurst(state, heron.x, heron.y, '#cfd8cf', 6, 110);
+    if (heron.health <= 0) {
+      heron.dead = true;
+      heron.deadT = 0;
+      addFloater(state, heron.x, heron.y - 30, 'the heron sinks', '#5fd6c4');
+    }
+  }
+
   if (hit) {
     state.shake = Math.max(state.shake, 5);
     return 'hit';

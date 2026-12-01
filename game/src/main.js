@@ -10,6 +10,8 @@ import { applyActions, createPlayer, gatherNearest, resetPlayer, updatePlayer, a
 import { PHASE_AFTER, PHASE_DAWN, PHASE_NIGHT, createClock, nightsSurvived, phaseBanner, resetClock, updateClock } from './daynight.js';
 import { RECIPES, craft, createCrafted, nearBeacon, nearBuilding, tryLightBeacon } from './crafting.js';
 import { disperseCreatures, resetCreatures, updateCreatures } from './creatures.js';
+import { disperseHerons, resetHerons, updateHerons } from './heron.js';
+import { weatherForNight } from './weather.js';
 import { createRenderer } from './render.js';
 import { ACTION_CONFIRM, ACTION_CRAFT_1, ACTION_CRAFT_2, ACTION_CRAFT_3, ACTION_CRAFT_4, ACTION_GATHER, ACTION_PAUSE, createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -56,6 +58,8 @@ function createState(seed) {
     crafted: createCrafted(),
     buildings: [],
     creatures: [],
+    herons: [],
+    heronTimer: 0,
     particles: [],
     floaters: [],
     stats: { gathered: 0, killed: 0 },
@@ -87,6 +91,7 @@ function startRun() {
   state.particles.length = 0;
   state.floaters.length = 0;
   resetCreatures(state);
+  resetHerons(state);
   state.stats = { gathered: 0, killed: 0 };
   state.banner = null;
   state.tagline = null;
@@ -117,12 +122,13 @@ function handlePhaseEvents(events) {
     const banner = phaseBanner(event);
     if (banner) state.banner = { ...banner, t: 0, life: event === 'nightfall' ? 4.5 : 5 };
     if (event === 'nightfall') {
-      state.weather = 'rain';
+      state.weather = weatherForNight(state.clock.night);
       audio.play('nightfall');
       announce(`Night ${state.clock.night}. The Hollows are rising.`);
     } else if (event === 'dawn') {
       state.weather = 'mist';
       disperseCreatures(state);
+      disperseHerons(state);
       audio.play('dawn');
       const camp = nearBuilding(state, 'leanTo', 240);
       if (camp && state.player.health < 100) {
@@ -165,6 +171,7 @@ function simulate(dt) {
   updateWater(state.world, dt, state.clock);
   updatePlayer(state, dt, input, state.clock);
   updateCreatures(state, dt, state.clock);
+  updateHerons(state, dt, state.clock);
   updateEffects(dt);
   if (state.cue) {
     audio.play(state.cue);
@@ -215,10 +222,31 @@ function updatePrompt() {
   // The fen's cold is damage with no attacker; say so, rather than letting the body bar drain
   // in silence while the player wades.
   if (state.player.inWater) {
-    state.prompt = 'Wading — the cold is taking your strength.';
+    state.prompt = nearestHeron(state, 320)
+      ? 'Wading — the heron is in the water with you. Get to dry ground.'
+      : 'Wading — the cold is taking your strength.';
+    return;
+  }
+  if (nearestHeron(state, 220)) {
+    state.prompt = 'The heron will not leave the water.';
     return;
   }
   state.prompt = null;
+}
+
+/** The nearest living heron inside `reach`, or null. */
+function nearestHeron(state, reach) {
+  let best = null;
+  let bestDistance = reach;
+  for (const heron of state.herons ?? []) {
+    if (heron.dead) continue;
+    const distance = Math.hypot(heron.x - state.player.x, heron.y - state.player.y);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = heron;
+    }
+  }
+  return best;
 }
 
 function runGame() {

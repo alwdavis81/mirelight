@@ -7,6 +7,7 @@ import { COLOURS, LANTERN, VIEW, WORLD } from './config.js';
 import { landRadiusNow, shoreRadiusAt } from './world.js';
 import { lanternRadius } from './player.js';
 import { drawHUD } from './hud.js';
+import { createWeatherLayer } from './weather.js';
 
 const RING = 180;
 /** The camera's own zoom: a little closer than one world pixel per screen pixel, so the lamplighter
@@ -20,23 +21,11 @@ export function createRenderer(canvas) {
   lightCanvas.height = VIEW.height;
   const lightCtx = lightCanvas.getContext('2d');
   const camera = { x: 0, y: 0 };
-  const rain = [];
-  const motes = [];
-  const fog = [];
+  const weatherLayer = createWeatherLayer();
   let clockTime = 0;
   let scale = 1;
   let offsetX = 0;
   let offsetY = 0;
-
-  for (let i = 0; i < 150; i += 1) {
-    rain.push({ x: Math.random() * VIEW.width, y: Math.random() * VIEW.height, speed: 420 + Math.random() * 320, length: 10 + Math.random() * 16 });
-  }
-  for (let i = 0; i < 30; i += 1) {
-    motes.push({ x: Math.random(), y: Math.random(), speed: 6 + Math.random() * 14, phase: Math.random() * Math.PI * 2 });
-  }
-  for (let i = 0; i < 4; i += 1) {
-    fog.push({ x: Math.random(), y: Math.random(), r: 260 + Math.random() * 260, speed: 9 + Math.random() * 14 });
-  }
 
   function resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -97,13 +86,15 @@ export function createRenderer(canvas) {
     drawBuildings(state);
     drawBeacon(state);
     drawCreatures(state);
+    drawHerons(state);
     drawPlayer(state);
     drawEffects(state);
     ctx.restore();
 
-    drawWeather(state);
+    weatherLayer.draw(ctx, state, clockTime);
     drawLighting(state);
     drawFinish(state);
+    drawCreatureEyes(state);
     drawHUD(ctx, state);
   }
 
@@ -698,54 +689,103 @@ export function createRenderer(canvas) {
     ctx.textAlign = 'left';
   }
 
-  function drawWeather(state) {
+  // Two amber points that survive the dark sheet: the heron is seen coming before it is lit, which
+  // is the one warning the water gives.
+  function drawCreatureEyes(state) {
     const dark = state.clock.darkness;
-    // Drifting fog, a little duller by day.
+    if (dark < 0.2) return;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (const band of fog) {
-      const x = ((band.x + clockTime * band.speed * 0.004) % 1.2 - 0.1) * VIEW.width;
-      const y = band.y * VIEW.height + Math.sin(clockTime * 0.2 + band.x * 9) * 20;
-      const gradient = ctx.createRadialGradient(x, y, 0, x, y, band.r);
-      gradient.addColorStop(0, `rgba(120, 160, 150, ${0.035 + dark * 0.025})`);
-      gradient.addColorStop(1, 'rgba(120, 160, 150, 0)');
-      ctx.fillStyle = gradient;
+    for (const heron of state.herons ?? []) {
+      if (heron.dead) continue;
+      const x = (heron.x + 11 - camera.x) * ZOOM;
+      const y = (heron.y - 72 - camera.y) * ZOOM;
+      if (x < -40 || y < -40 || x > VIEW.width + 40 || y > VIEW.height + 40) continue;
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, 18);
+      glow.addColorStop(0, `rgba(255, 210, 122, ${0.45 * dark})`);
+      glow.addColorStop(1, 'rgba(255, 210, 122, 0)');
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(x, y, band.r, 0, Math.PI * 2);
+      ctx.arc(x, y, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 226, 160, ${0.9 * dark})`;
+      ctx.beginPath();
+      ctx.arc(x - 3, y, 1.6, 0, Math.PI * 2);
+      ctx.arc(x + 3, y, 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
+  }
 
-    if (state.weather === 'rain') {
+  function drawHerons(state) {
+    for (const heron of state.herons ?? []) {
+      if (!visible(heron.x, heron.y, 160)) continue;
+      const alpha = heron.dead ? Math.max(0, 1 - heron.deadT / 1.4) : 1;
+      const sink = heron.dead ? Math.min(1, heron.deadT / 1.4) * 30 : 0;
+      const bob = Math.sin(heron.stride) * 2;
+      const lean = heron.atEdge ? 0.16 : 0;
       ctx.save();
-      ctx.strokeStyle = 'rgba(150, 190, 190, 0.28)';
-      ctx.lineWidth = 1;
-      for (const drop of rain) {
-        drop.y += drop.speed * state.dt;
-        drop.x -= drop.speed * 0.18 * state.dt;
-        if (drop.y > VIEW.height + 20) {
-          drop.y = -20;
-          drop.x = Math.random() * VIEW.width;
-        }
-        if (drop.x < -20) drop.x = VIEW.width + 20;
-        ctx.beginPath();
-        ctx.moveTo(drop.x, drop.y);
-        ctx.lineTo(drop.x + drop.length * 0.18, drop.y + drop.length);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
+      ctx.globalAlpha = alpha;
+      ctx.translate(heron.x, heron.y + sink);
+      ctx.scale(1.15, 1.15);
 
-    if (dark > 0.18) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      for (const mote of motes) {
-        const x = ((mote.x + Math.sin(clockTime * 0.1 * mote.speed + mote.phase) * 0.02) % 1) * VIEW.width;
-        const y = (mote.y + Math.cos(clockTime * 0.07 * mote.speed + mote.phase) * 0.02 % 1) * VIEW.height;
-        const alpha = (0.25 + Math.sin(clockTime * 2 + mote.phase) * 0.2) * dark;
-        ctx.fillStyle = `rgba(180, 230, 180, ${Math.max(0, alpha)})`;
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 22, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Two long legs standing in the shallows.
+      ctx.strokeStyle = '#8d9a8f';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-6, 8);
+      ctx.lineTo(-8, -12);
+      ctx.moveTo(7, 8);
+      ctx.lineTo(9, -12);
+      ctx.stroke();
+
+      // A pale, hunched body above the waterline.
+      ctx.fillStyle = '#c9d2c6';
+      ctx.beginPath();
+      ctx.ellipse(0, -24, 17, 12, -0.16 + lean, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#77857a';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // The neck rises, and the head leans out over the beak.
+      ctx.strokeStyle = '#c9d2c6';
+      ctx.lineWidth = 5.4;
+      ctx.beginPath();
+      ctx.moveTo(9, -30);
+      ctx.quadraticCurveTo(17 + lean * 40, -48 + bob, 11 + lean * 60, -60 + bob);
+      ctx.stroke();
+      ctx.fillStyle = '#d7dfd2';
+      ctx.beginPath();
+      ctx.ellipse(11 + lean * 60, -62 + bob, 6, 4.6, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#e9e2c8';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(15 + lean * 60, -63 + bob);
+      ctx.lineTo(34 + lean * 78, -57 + bob);
+      ctx.stroke();
+
+      // Its eyes are two amber points the dark cannot swallow.
+      ctx.fillStyle = state.clock.darkness > 0.2 ? '#ffd27a' : '#8d7a4a';
+      ctx.shadowColor = 'rgba(255, 210, 122, 0.9)';
+      ctx.shadowBlur = state.clock.darkness > 0.2 ? 9 : 0;
+      ctx.beginPath();
+      ctx.arc(9 + lean * 60, -64 + bob, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      if (heron.flash > 0) {
+        ctx.globalAlpha = heron.flash * 0.55;
+        ctx.fillStyle = COLOURS.blood;
         ctx.beginPath();
-        ctx.arc(x, y, 1.6, 0, Math.PI * 2);
+        ctx.arc(0, -34, 26, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();

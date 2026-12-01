@@ -6,6 +6,7 @@
 import { COLOURS, FONT, LANTERN, PLAYER, SCREENS, VIEW } from './config.js';
 import { nightsSurvived, objectiveFor, phaseRemaining } from './daynight.js';
 import { RECIPES, builtCount, canAfford, recipeCost } from './crafting.js';
+import { weatherLabel } from './weather.js';
 
 const SLOT_SIZE = 58;
 const SLOT_GAP = 12;
@@ -232,7 +233,10 @@ function drawNight(ctx, state) {
 
   ctx.font = `500 10px ${FONT.ui}`;
   ctx.fillStyle = COLOURS.boneDim;
-  const label = clock.phase === 'night' ? 'DARK' : clock.phase === 'dawn' ? 'DAWN' : clock.phase === 'after' ? 'FIRST LIGHT' : 'LIGHT';
+  const weather = clock.phase === 'night' ? weatherLabel(state.weather) : '';
+  const label = clock.phase === 'night'
+    ? (weather ? `DARK · ${weather}` : 'DARK')
+    : clock.phase === 'dawn' ? 'DAWN' : clock.phase === 'after' ? 'FIRST LIGHT' : 'LIGHT';
   ctx.fillText(label, x + 16, y + 72);
   ctx.textAlign = 'right';
   ctx.fillText(clock.phase === 'after' ? 'survived' : `${Math.ceil(left)}s`, x + 198, y + 72);

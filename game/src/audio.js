@@ -114,6 +114,10 @@ export function createAudio() {
     release() {
       tone(330, 0.4, { type: 'sine', gain: 0.08, slide: 160 });
     },
+    heron() {
+      tone(96, 0.55, { type: 'sawtooth', gain: 0.09, slide: 62 });
+      noise(0.4, { filter: 'bandpass', frequency: 340, gain: 0.07, sweep: 180 });
+    },
   };
 
   return {

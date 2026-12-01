@@ -64,6 +64,12 @@ const SNAPSHOT = `(() => {
     px: s.player.x, py: s.player.y, cx: w.centreX, cy: w.centreY,
     cam: { x: cam.x, y: cam.y },
     near, hollows,
+    herons: (s.herons ?? [])
+      .filter((h) => !h.dead)
+      .map((h) => ({ x: h.x, y: h.y, d: Math.hypot(h.x - s.player.x, h.y - s.player.y), health: h.health }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 4),
+    weather: s.weather,
     buildings: s.buildings.map((b) => ({ id: b.id, x: b.x, y: b.y })),
     beaconLit: w.beacon.lit, landFrac: +w.landFrac.toFixed(4),
     inWater: depthAt(s.player.x, s.player.y) > w.landFrac,

@@ -2,7 +2,9 @@
 
 A top-down survival game in one lantern's worth of light. Three nights in a fen that rises
 every night; gather reed, resin, flint and berries by day, craft a spear and a lean-to, and keep
-the lantern fed while the Hollows press in from the dark.
+the lantern fed while the Hollows press in from the dark. Rain and storm shorten the lantern's
+reach, and from the second night a pale heron wades out of the shallows for anyone standing in
+the water.
 
 ![make.fun bounty](https://make.fun/badge/best-survival-game-20261130-2200.svg)
 ![rank](https://make.fun/badge/best-survival-game-20261130-2200/alwdavis81/mirelight/rank.svg)
